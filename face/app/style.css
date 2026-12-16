@@ -1293,3 +1293,9 @@ body:has(#share-band:not([hidden])) .toasts { bottom: 170px; } /* 알림이 띠�
 .kp-act { display: flex; flex-wrap: wrap; gap: 4px; margin-left: -8px; } .kp-act .text-btn { font-size: 12.5px; }
 .kp-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-2); } .kp-foot label { display: flex; align-items: center; gap: 6px; } .kp-foot select { width: auto; margin: 0; }
 .sch-kind { margin: 0 0 10px; }
+
+/* 예약이 한 일(P18 2026-12-17 8차, app/schedruns.js) */
+.rail-title.has-new::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; background: var(--iris); vertical-align: middle; }
+.rn-flt { padding-top: 10px; } .rn-i { padding: 11px 12px; } .rn-i + .rn-i { border-top: 1px solid var(--line); } .rn-h { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; } .rn-h b { font-size: 14px; } .rn-h small { font-size: 12px; color: var(--ink-3); } .rn-i.new .rn-h::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--iris); }
+.rn-t { font-size: 12px; padding: 1px 8px; border-radius: 7px; background: var(--base); color: var(--ink-2); } .rn-t.ok { color: var(--ok); } .rn-t.warn { color: var(--warn, #f2c879); }
+.rn-i p { margin: 4px 0; font-size: 13.5px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; } .rn-note { margin: 0; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-3); }

@@ -25,6 +25,7 @@
     return v === 'waiting' ? `${STATUS_KO[v]} ⁺${SubPanel.alive(s.id)}` : (STATUS_KO[v] || v);
   };
   const AGENT_KO = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', local: '로컬 AI' };
+  let awayList = []; // 읽어서 작업목록에서 빼 둔 예약 대화
   let sessions = [], current = null, ws = null, term = null, fit = null, mode = 'chat', AGENTS = null, ACCT = null;
   let folder = null;                 // 새 요청 모드에서 고른 폴더
   let setupMode = 'new';             // 'new' = 새 세션 조합 / 'switch' = 열린 세션의 조합 바꾸기
@@ -175,7 +176,8 @@
       else if (m.type === 'localai') LocalSetup.onJob(m.job);
       else if (m.type === 'batch') Batch.onChange();
       else if (m.type === 'backup') Backup.onChange(m);
-      else if (m.type === 'schedule') { Schedule.onChange(); if (m.rested) Notify.external({ title: '내 몫을 다 써서 예약 하나를 쉬었어요', sub: '설정의 「예약」에서 다시 할 수 있는 때를 볼 수 있어요.', status: 'attention', force: true }); }
+      else if (m.type === 'schedule-runs') SchedRuns.load();
+      else if (m.type === 'schedule') { Schedule.onChange(); if (m.rested) Notify.external({ title: '내 몫을 다 써서 예약 하나를 쉬었어요', sub: '「예약이 한 일」에서 다시 할 수 있는 때를 볼 수 있어요.', status: 'attention', force: true }); }
       else if (m.type === 'transcript') { if (m.id === current) { if (m.reset) Transcript.render(m.items, m.meta); else Transcript.append(m.items, m.meta); afterTranscript(m.meta); Canvas.onItems(m.id, m.items, !!m.reset, cur()?.cwd); } }
       else if (m.type === 'activity') { if (m.id === current) { const s = cur(); if (s?.status === 'busy') Transcript.setBusy(true, m.text); } }
       else if (m.type === 'prompt') { const s = sessions.find(x => x.id === m.id); if (s) { s.prompt = m.prompt; if (m.id === current) Approval.render(s); } } // 확인 카드(v2.43): 노란불의 질문·선택지
@@ -1011,6 +1013,7 @@
     if (Palette.close()) return;                       // 빠른 찾기(Ctrl+K)
     if (Batch.isOpen()) { Batch.close(); return; } // 일은 데몬에서 계속
     if (Compare.isOpen()) { Compare.close(); return; } // 두 AI 견주기 = 닫기만(대화는 계속)
+    if (SchedRuns.close()) return;                     // 예약이 한 일
     if (Keeps.close()) return;                         // 모아 둔 답
     if (Search.close()) return;                        // 지난 대화 검색 = 닫기만
     if (DocView.escape()) return;                      // 슬라이드 전체 화면 = Esc 로 닫기만(작업 중단 아님, P18 2026-11-24)
@@ -1062,7 +1065,9 @@
   Schedule.init({ agents: () => AGENTS, headers: () => Profile.headers(), cwd: () => cur()?.cwd || folder?.path || '', draft: () => $('#composer-text').value.trim() });
   Migrate.init({ headers: () => Profile.headers() });
   ChatExport.init({ current: () => (cur() && !cur().locked ? cur() : null), headers: () => Profile.headers() });
-  const openAt = (id, i) => {
+  const openAt = async (id, i) => {
+    const put = awayList.find((x) => x.id === id); // 읽어서 빼 둔 예약 대화 = 다시 꺼낸다(8차)
+    if (put && !sessions.some((x) => x.id === id)) { try { await api('POST', `/api/sessions/${id}/show`); } catch (e) { return Dialog.alert(e.message); } if (!sessions.some((x) => x.id === id)) { sessions.push({ ...put, away: false }); render(); } }
     if (!sessions.some((x) => x.id === id)) return Dialog.alert('이 대화는 목록에서 지워졌어요.');
     if (Settings.isOpen()) Settings.hide(); closeDrawer(); setMode('chat');
     if (id === current) { if (i != null) Transcript.reveal(i); return; }
@@ -1070,7 +1075,8 @@
   };
   Search.init({ headers: () => Profile.headers(), onPick: openAt });
   Transcript.useStar((it) => Keeps.star(it)); // 모아 둔 답(P18 2026-12-16 7차)
-  Keeps.init({ headers: () => Profile.headers(), current: () => (cur() && !cur().locked ? cur() : null), sessions: () => sessions, go: openAt });
+  Keeps.init({ headers: () => Profile.headers(), current: () => (cur() && !cur().locked ? cur() : null), sessions: () => [...sessions, ...awayList], go: openAt });
+  SchedRuns.init({ headers: () => Profile.headers(), go: (id) => openAt(id, null) }); // 예약이 한 일(P18 2026-12-17 8차)
   document.addEventListener('iris:dash', () => toggleDash(true));
   // 두 AI 견주기 · 빠른 찾기 · 새로운 점(P18 2026-11-25 4차)
   const effortFor = (agent, model) => { const a = AGENTS[agent]; if (!a) return ''; const list = a.models.find((m) => m.id === model)?.efforts || a.efforts || []; const want = sel.effort[agent]; return list.includes(want) ? want : list.includes(a.default?.effort) ? a.default.effort : list[0] || ''; };
@@ -1096,6 +1102,7 @@
     actions: () => [
       { name: '새 대화', key: 'Ctrl+N', words: '새 세션 요청', run: () => { goHome(); FolderPicker.show(); } },
       { name: '지난 대화 검색', key: 'Ctrl+Shift+F', words: '찾기 기록', run: () => Search.open() },
+      { name: '예약이 한 일', words: '예약 결과 자동 실행 공문 쉼', run: () => SchedRuns.open() },
       { name: '모아 둔 답', words: '별 즐겨찾기 스크랩 보관 중요한', run: () => Keeps.open() },
       { name: '두 AI 견주기', words: '비교 나란히 클로드 코덱스', run: () => Compare.open(ta.value.trim()) },
       { name: '여러 파일 한꺼번에 맡기기', words: '일괄 폴더 과제 채점 감상문 표 엑셀', run: () => Batch.open() },
@@ -1116,11 +1123,11 @@
       { name: '튜토리얼 다시 보기', words: '처음 배우기', run: () => Tutorial.open({ replay: true }) },
       { name: '글자 크게', key: 'Ctrl++', words: '확대', run: () => Settings.fontStep(10) }, { name: '글자 작게', key: 'Ctrl+-', words: '축소', run: () => Settings.fontStep(-10) },
     ] });
-  WhatsNew.init({ go: (g) => { if (g === 'palette') Palette.open(); else if (g === 'batch') Batch.open(); else if (g === 'keeps') Keeps.open(); else if (g === 'local') openLocal(); else if (g === 'compare') Compare.open(); else if (g === 'health') { Settings.show('about'); Settings.healthCheck(); } else Settings.show(g); } });
+  WhatsNew.init({ go: (g) => { if (g === 'palette') Palette.open(); else if (g === 'batch') Batch.open(); else if (g === 'keeps') Keeps.open(); else if (g === 'runs') SchedRuns.open(); else if (g === 'local') openLocal(); else if (g === 'compare') Compare.open(); else if (g === 'health') { Settings.show('about'); Settings.healthCheck(); } else Settings.show(g); } });
   Canvas.init({ composer: $('#composer-text') }); // 캔버스(P18) — AI 가 만드는 파일을 대화 옆에서 실시간으로
   // 개인 공간(P18): 잠긴 세션은 목록에서 빼고 개수만 칩에. 공간이 바뀌면 통로에 새 열쇠를 알리고, 지금 보던 세션이 남의 것이 되면 홈으로.
-  function visibleOnly(list) { const all = Array.isArray(list) ? list : []; const vis = all.filter((s) => !s.locked); try { Profile.setLockedCount(all.length - vis.length); } catch {} return vis; }
-  Profile.init({ onChange: () => { send({ type: 'profile', token: Profile.token() }); if (current && current !== 'preview') goHome(); Roster.load(); Batch.reset(); Keeps.reset(); render(); } });
+  function visibleOnly(list) { const all = Array.isArray(list) ? list : []; const open = all.filter((s) => !s.locked); try { Profile.setLockedCount(all.length - open.length); } catch {} awayList = open.filter((s) => s.away && s.id !== current); return open.filter((s) => !s.away || s.id === current); }
+  Profile.init({ onChange: () => { send({ type: 'profile', token: Profile.token() }); if (current && current !== 'preview') goHome(); Roster.load(); Batch.reset(); Keeps.reset(); SchedRuns.reset(); render(); } });
   SubPanel.init({ send, current: () => current, onChange: (id) => { render(); if (id) Notify.onSubs(id, liveN(id), SubPanel.list(id).length, sessions.find(x => x.id === id)); } });
 
   // ---------- 각인(2026-09-10): 첫 실행 1회 `by SEJUN HAM` + 워드마크 두 번 클릭(Ctrl+Alt+I) = 별이 SEJUN HAM 으로 모임 ----------

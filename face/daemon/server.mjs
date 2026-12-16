@@ -38,6 +38,7 @@ import { AutoBackup } from './autobackup.mjs';
 import { RosterStore, restoreCopy, countLabels, canRestore } from './roster.mjs';
 import { Batch } from './batch.mjs';
 import { Keeps } from './keeps.mjs';
+import { Runs, maskFiles } from './schedruns.mjs';
 import '../app/privacy.js'; // 가리기 규칙을 화면과 함께 쓴다
 import * as recordAcl from './recordacl.mjs';
 import { Voice } from './voice.mjs';
@@ -154,12 +155,21 @@ async function refreshLocal() {
 refreshLocal().catch(() => {}); setInterval(() => refreshLocal().catch(() => {}), 60_000).unref();
 // 로컬 AI 추천·설치(localsetup.mjs, P18 2026-12-16): 밖으로 나가는 것은 사용자가 「받기」를 누른 때만
 const localSetup = new LocalSetup({ log: (m) => log(m), broadcast: (o) => broadcast(o), refresh: refreshLocal });
+const lastAnswer = (id) => { const rec = sm.get(id), it = (tails.get(id) || (rec && pumpTail(rec)))?.items || []; let k = it.length - 1; while (k >= 0 && it[k].kind !== 'user' && it[k].kind !== 'assistant') k--; return k >= 0 && it[k].kind === 'assistant' ? it[k].text : ''; };
+// 예약이 한 일(schedruns.mjs, 8차)
+const runs = new Runs({
+  file: path.join(STATE, 'schedule-runs.json'), log: (m) => log(m), broadcast: (o) => broadcast(o), session: (id) => sm.get(id), answer: lastAnswer, said: (id) => JSON.stringify(tails.get(id)?.items || []),
+  putAway: (id) => { const rec = sm.get(id); if (rec.status !== 'exited') sm.pause(id); rec.away = true; sm.save(); broadcastSessions(); log(`runs away ${id}`); }, drop: (id) => sm.forget(id),
+});
+runs.start(Number(process.env.IRIS_FACE_RUNS_POLL) || 5000);
 // 예약 실행(schedule.mjs): 권한은 SAFE 로 고정 — 화면의 「전부 허용」을 따르지 않는다
 const scheduler = new Scheduler({
   file: path.join(STATE, 'schedules.json'), log: (m) => log(m), broadcast: (o) => broadcast(o),
   ready: async (agent) => agent === 'gemini' || agent === 'local' || !dashDir() || relayReady(agent),
   busy: (id) => ['busy', 'attention'].includes(sm.get(id)?.status),
   blocked: (agent) => { const j = shareMeter.blocked(agent, settings.get()); return j ? `내 몫을 다 써서 이번 예약은 쉬었어요. ${globalThis.ShareJudge.again(j)}` : null; },
+  record: (x) => runs.add(x),
+  mask: (s, names) => { const r = roster.rules(s.owner || null), P = globalThis.__irisPrivacy; return maskFiles({ dir: s.cwd, names, prompt: s.prompt, count: roster.list(s.owner || null).length, to: path.join(STATE, 'schedule-work', `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`), extract: (f) => extractText(f, { cacheDir: path.join(STATE, 'doc-cache'), log }), hide: (t) => { P.setLabelOf(r.labelOf); return P.hideAll(t, { find: r.find, given: true }); } }); },
   texts: (dir, names) => textCopies(dir, names, (f) => extractText(f, { cacheDir: path.join(STATE, 'doc-cache'), log })),
   run: (x) => { const rec = sm.create({ cwd: x.cwd, agent: x.agent, model: x.model, effort: x.effort, ...SAFE, prompt: x.prompt }); const r = sm.get(rec.id); if (x.owner) r.owner = x.owner; sm.renameByUser(rec.id, `예약 · ${x.name}`); sm.save(); broadcastSessions(); log(`create ${rec.id} (예약) ${rec.cmdline}`); return rec; },
 });
@@ -175,7 +185,7 @@ const batch = new Batch({
   hide: (text, owner, given) => { const r = roster.rules(owner), P = globalThis.__irisPrivacy; P.setLabelOf(r.labelOf); return P.hideAll(text, { find: r.find, given }); },
   create: ({ owner, ...x }) => { const rec = sm.create(x); if (owner) { sm.get(rec.id).owner = owner; sm.save(); broadcastSessions(); } log(`create ${rec.id} (여러 파일) ${rec.cmdline}`); return rec; },
   session: (id) => sm.get(id), close: (id) => { if (sm.get(id)) sm.close(id); },
-  answer: (id) => { const it = tails.get(id)?.items || []; let k = it.length - 1; while (k >= 0 && it[k].kind !== 'user' && it[k].kind !== 'assistant') k--; return k >= 0 && it[k].kind === 'assistant' ? it[k].text : ''; },
+  answer: lastAnswer,
   blocked: (agent) => { const j = shareMeter.blocked(agent, settings.get()); return j ? `내 몫을 다 써서 멈췄어요. ${globalThis.ShareJudge.again(j)} 남은 파일은 그때 이어서 할 수 있어요.` : null; },
   ready: async (agent) => agent === 'gemini' || agent === 'local' || !dashDir() || relayReady(agent),
 });
@@ -803,10 +813,13 @@ const server = http.createServer(async (req, res) => {
     // ---- 예약 실행 ----
     if (p.startsWith('/api/schedule')) {
       const owner = profileOf(req) || null;
+      if (req.method === 'GET' && p === '/api/schedule/runs') return json(res, 200, { list: runs.list(owner) });
       if (req.method === 'GET' && p === '/api/schedule') return json(res, 200, { list: scheduler.info(owner) });
       if (req.method === 'POST') {
         const b = await readBody(req);
         try {
+          if (p === '/api/schedule/runs/read') { runs.read(b.id, owner); return json(res, 200, { list: runs.list(owner) }); }
+          if (p === '/api/schedule/runs/redo') { const r = runs.list(owner).find((x) => x.id === b.id); if (!r || r.kind === 'file') return json(res, 404, { error: '다시 할 수 없는 일이에요.' }); await scheduler.answer(r.sched, true, owner); return json(res, 200, { list: runs.list(owner) }); }
           if (p === '/api/schedule/save') scheduler.upsert(b, owner); else if (p === '/api/schedule/remove') scheduler.remove(b.id, owner); else if (p === '/api/schedule/answer') await scheduler.answer(b.id, b.go === true, owner); else return json(res, 404, { error: 'not found' });
           return json(res, 200, { ok: true });
         } catch (e) { return json(res, 400, { error: e.message }); }
@@ -906,7 +919,7 @@ const server = http.createServer(async (req, res) => {
       log(`pin ${rec.id} ${rec.pinned ? 'on' : 'off'}`);
       return json(res, 200, { ok: true, pinned: !!rec.pinned });
     }
-    const m = p.match(/^\/api\/sessions\/([a-z0-9]+)(?:\/(input|resize|buffer|forget|transcript|send|switch|resume))?$/);
+    const m = p.match(/^\/api\/sessions\/([a-z0-9]+)(?:\/(input|resize|buffer|forget|transcript|send|switch|resume|show))?$/);
     if (m) {
       const [, id, action] = m;
       if (!sm.get(id)) return json(res, 404, { error: 'no session' });
@@ -945,6 +958,7 @@ const server = http.createServer(async (req, res) => {
       }
       // 죽은 카드 그 자리에서 재개(화면 "여기서 재개" 버튼, 2026-09-11 v2.42). 살아 있는 세션이면 400.
       if (req.method === 'POST' && action === 'resume') { const b = await readBody(req); const rec = sm.resume(id, { prompt: String(b.text || '') }); log(`resume ${id} pid=${rec.pid} [${rec.cmdline}]`); broadcastSessions(); return json(res, 200, { ...rec }); }
+      if (req.method === 'POST' && action === 'show') { const rec = sm.get(id); if (!rec) return json(res, 404, { error: '대화를 찾을 수 없어요.' }); delete rec.away; runs.keep(id); sm.save(); broadcastSessions(); return json(res, 200, { ok: true }); } // 빼 둔 예약 대화를 다시 꺼냄
       if (req.method === 'POST' && action === 'forget') { sm.forget(id); log(`forget ${id}`); return json(res, 200, { ok: true }); }
       if (req.method === 'DELETE' && !action) { const rec = sm.close(id); log(`close ${id} pid=${rec.pid}`); return json(res, 200, { ok: true }); }
     }

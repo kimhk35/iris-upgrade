@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -104,7 +105,9 @@ async function smokePackedServer(zipRootDir, scratchDir) {
   const appData = path.join(scratchDir, 'localappdata');
   fs.mkdirSync(appData, { recursive: true });
 
-  const child = spawn(process.execPath, [serverPath, '--zip-root', zipRootDir, '--port', '0'], {
+  // 브라우저·fetch 가 막는 포트(6566 등, 가장 큰 것이 10080)가 잡히지 않게 그 위에서 고른다(2026-12-17)
+  let free = 0; while (free <= 10080) free = await new Promise((r, j) => { const s = net.createServer(); s.once('error', j); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+  const child = spawn(process.execPath, [serverPath, '--zip-root', zipRootDir, '--port', String(free)], {
     cwd: zipRootDir,
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
