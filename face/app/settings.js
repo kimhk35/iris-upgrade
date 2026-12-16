@@ -8,7 +8,7 @@ window.Settings = (() => {
   const BRAND = { name: 'IRIS', mark: 'cube', font: 'segoe-script', markSpeed: 2 }; // 고정 정체성 — 설정에서 바꿀 수 없다
   // 권한 기본값(2026-09-14 사용자 결정): 새 설치는 처음부터 최대 권한 — Claude 「전부 허용」, Codex 「묻지 않음」+「전체 접근」. 저장된 설정이 있으면 그 값이 우선.
   // intro = 켤 때마다 시작 인트로(P18, 2026-11-10 사용자 결정) · math = 수학 무대 값(속도·수식 표시·무대별 모양 값 — 표는 stars.js IRIS_MATH)
-  const DEF = { theme: 'indigo', stage: 'sphere', density: 1, pauseWhenDim: true, intro: true, sharePeople: 1, privacyCheck: true, docVersions: true, fontScale: 100, railGroup: '', math: { speed: 1, formula: true, params: {} }, permission: 'bypassPermissions', approval: 'never', sandbox: 'danger-full-access', notifyDone: true, notifyOs: true }; // pauseWhenDim 기본 켬(2026-09-12 발열 사건): 저장된 설정이 있으면 그 값이 우선
+  const DEF = { theme: 'indigo', stage: 'sphere', density: 1, pauseWhenDim: true, intro: true, sharePeople: 1, shareStop: true, privacyCheck: true, docVersions: true, fontScale: 100, railGroup: '', math: { speed: 1, formula: true, params: {} }, permission: 'bypassPermissions', approval: 'never', sandbox: 'danger-full-access', notifyDone: true, notifyOs: true }; // pauseWhenDim 기본 켬(2026-09-12 발열 사건): 저장된 설정이 있으면 그 값이 우선
   let cfg = { ...DEF }, health = null, open = false, themeKeys = new Set(), agents = null, previews = [], opts = {};
   const destroyPreviews = () => { for (const p of previews) { try { p.destroy(); } catch {} } previews = []; };
 
@@ -133,7 +133,7 @@ window.Settings = (() => {
     renderMath();
     startPreviews();
     $('#st-intro').checked = cfg.intro !== false; $('#st-privacy').checked = cfg.privacyCheck !== false; $('#st-docver').checked = cfg.docVersions !== false; $('#st-font-v').textContent = `${fontNow()}%`;
-    $('#st-people').value = Math.max(1, Number(cfg.sharePeople) || 1);
+    $('#st-people').value = Math.max(1, Number(cfg.sharePeople) || 1); $('#st-sharestop').checked = cfg.shareStop !== false;
     $('#st-density').value = cfg.density; $('#st-density-v').textContent = Math.round(cfg.density * 100) + '%';
     renderStage(IrisStars.status());
     $('#st-pause').checked = !!cfg.pauseWhenDim;
@@ -562,6 +562,7 @@ window.Settings = (() => {
     $('#st-privacy').addEventListener('change', (e) => pick({ privacyCheck: e.target.checked }));
     $('#st-intro').addEventListener('change', (e) => pick({ intro: e.target.checked }));
     $('#st-people').addEventListener('change', (e) => setSharePeople(e.target.value));
+    $('#st-sharestop').addEventListener('change', (e) => { pick({ shareStop: e.target.checked }); document.dispatchEvent(new CustomEvent('iris:cfg-change')); });
     $('#st-people').addEventListener('keydown', (e) => e.stopPropagation());
     $('#st-remeasure').addEventListener('click', () => { IrisStars.calibrate().then((st) => { if (open) renderStage(st); }); renderStage(IrisStars.status()); });
     $('#st-fps').addEventListener('click', (e) => { const chip = e.target.closest('.st-chip[data-fps]'); if (!chip) return; IrisStars.configure({ profile: { fps: Number(chip.dataset.fps), dprCap: 1 } }); renderStage(IrisStars.status()); });

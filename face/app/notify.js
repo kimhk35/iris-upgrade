@@ -106,8 +106,8 @@ window.Notify = (() => {
   }
 
   /** 모듈(콘센트)이 부탁한 알림: 화면 알림 + 창이 뒤면 OS 알림. 내용은 모듈이 준 title·sub 뿐(코어는 아무것도 덧붙이지 않음). */
-  function external({ id, title, sub }) {
-    const el = push({ id, title, sub, status: 'idle' });
+  function external({ id, title, sub, status = 'idle', force = false }) {
+    const el = push({ id, title, sub, status, force }); if (force) el?.classList.add('wrap');
     if (el && winAway() && opts.osEnabled?.()) osNotify({ id, title, sub });
     return el;
   }

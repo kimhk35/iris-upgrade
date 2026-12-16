@@ -26,7 +26,7 @@ export function openPack(buf, pw) {
   catch { throw new Error('암호가 다르거나 묶음이 손상됐어요.'); }
 }
 // 옮길 설정(이 PC 에 묶인 값·열쇠 관련은 뺌)
-const SET_KEYS = ['theme', 'stage', 'density', 'pauseWhenDim', 'intro', 'sharePeople', 'privacyCheck', 'docVersions', 'fontScale', 'math', 'permission', 'approval', 'sandbox', 'notifyDone', 'notifyOs', 'autoResume', 'tplSeen'];
+const SET_KEYS = ['theme', 'stage', 'density', 'pauseWhenDim', 'intro', 'sharePeople', 'shareStop', 'privacyCheck', 'docVersions', 'fontScale', 'math', 'permission', 'approval', 'sandbox', 'notifyDone', 'notifyOs', 'autoResume', 'tplSeen'];
 const GUIDE = /^(CLAUDE|AGENTS)\.md$/i, LEVEL = /^(〖[^〗]{1,30}〗 ?)?[RDPST]\d{2}(\.\d{2})?-.{1,80}$/;
 
 /** 폴더 지도: R/D/P/S/T 폴더 이름과 안내 파일만(깊이 5, 2000개까지) */

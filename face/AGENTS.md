@@ -79,6 +79,8 @@ IRIS의 얼굴 — 클로드코드·코덱스 세션 여러 개를 한 창에 �
 
 <!-- 상위(루트/R07/D09) AGENTS.md 규칙 재서술 금지 -->
 
+- **고도화 5차**(P18, 2026-12-16 사용자 「다 쓰면 다 썼다고 메시지」·「이용 가능한 로컬 AI 추천, 없으면 설치도」): ① 공유 계정 내 몫 판정은 `app/sharejudge.js` 한 곳(화면·데몬 공용, 초기화 시각이 지난 값은 0). `cfg.shareStop`(기본 켬) = 다 쓰면 멈추고 「이번만 더 쓰기」만 통과 — **11-12 의 「막지 않음」을 대체**, 끄면 묻기만. 80%·다 씀을 넘는 순간 알림 한 번(`iris.share.told`) + 입력창 위 띠 `#share-band`. 모든 보내기(보내기·견주기·다른 AI 로 넘기기)는 main.js `shareGate` 를 지난다(터미널 직접 입력은 제외). ② 예약은 `ShareMeter.blocked` 면 쉬고 `lastError` 에 까닭. ③ 로컬 AI 추천·설치 = `daemon/localsetup.mjs` + `app/localsetup.js`: 모델은 CATALOG 만, 설치 파일은 정해진 호스트·https·서명(Ollama Inc.) 확인 뒤 실행, 추천 보기는 바깥 연결 0. 검사 = `npm run verify:round5`.
+
 <!-- self-improve:begin — 자기개선 플러그인이 자동으로 관리하는 구역입니다. 손으로 고치지 마세요. 규칙을 빼려면 에이전트에게 "규칙 R-001 빼"라고 말하세요. -->
 ## 자기개선 규칙 (자동 적용)
 

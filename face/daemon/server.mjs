@@ -29,6 +29,7 @@ import { runHealth } from './healthcheck.mjs';
 import { Templates } from './templates.mjs';
 import { exportDoc } from './export.mjs';
 import { listModels, defaultModel } from './localai.mjs';
+import { LocalSetup } from './localsetup.mjs';
 import { Scheduler, SAFE } from './schedule.mjs';
 import { McpKeys } from './mcpkeys.mjs';
 import { makePack, applyPack, badPassword } from './migrate.mjs';
@@ -145,11 +146,14 @@ async function refreshLocal() {
   if (setLocalCount(list.length) || before !== JSON.stringify(next.map((m) => m.id))) broadcast(agentsMsg());
 }
 refreshLocal().catch(() => {}); setInterval(() => refreshLocal().catch(() => {}), 60_000).unref();
+// 로컬 AI 추천·설치(localsetup.mjs, P18 2026-12-16): 밖으로 나가는 것은 사용자가 「받기」를 누른 때만
+const localSetup = new LocalSetup({ log: (m) => log(m), broadcast: (o) => broadcast(o), refresh: refreshLocal });
 // 예약 실행(schedule.mjs): 권한은 SAFE 로 고정 — 화면의 「전부 허용」을 따르지 않는다
 const scheduler = new Scheduler({
   file: path.join(STATE, 'schedules.json'), log: (m) => log(m), broadcast: (o) => broadcast(o),
   ready: async (agent) => agent === 'gemini' || agent === 'local' || !dashDir() || relayReady(agent),
   busy: (id) => ['busy', 'attention'].includes(sm.get(id)?.status),
+  blocked: (agent) => { const j = shareMeter.blocked(agent, settings.get()); return j ? `내 몫을 다 써서 이번 예약은 쉬었어요. ${globalThis.ShareJudge.again(j)}` : null; },
   run: (x) => { const rec = sm.create({ cwd: x.cwd, agent: x.agent, model: x.model, effort: x.effort, ...SAFE, prompt: x.prompt }); const r = sm.get(rec.id); if (x.owner) r.owner = x.owner; sm.renameByUser(rec.id, `예약 · ${x.name}`); sm.save(); broadcastSessions(); log(`create ${rec.id} (예약) ${rec.cmdline}`); return rec; },
 });
 if (process.env.IRIS_FACE_SCHEDULE !== '0') scheduler.start();
@@ -705,6 +709,10 @@ const server = http.createServer(async (req, res) => {
       if (!file.toLowerCase().startsWith(fs.realpathSync(up).toLowerCase() + path.sep)) return json(res, 403, { error: '첨부한 파일만 볼 수 있습니다' });
       return json(res, 200, await extractText(file, { cacheDir: path.join(STATE, 'doc-cache'), log }));
     }
+    // ---- 로컬 AI 추천·설치 ----
+    if (req.method === 'GET' && p === '/api/localai') return json(res, 200, await localSetup.info());
+    if (req.method === 'POST' && p === '/api/localai/cancel') return json(res, 200, { ok: localSetup.cancel() });
+    if (req.method === 'POST' && p === '/api/localai/start') { const b = await readBody(req); try { await localSetup.start(b.model ?? null); return json(res, 200, { ok: true }); } catch (e) { return json(res, 400, { error: e.message }); } }
     // ---- 예약 실행 ----
     if (p.startsWith('/api/schedule')) {
       const owner = profileOf(req) || null;

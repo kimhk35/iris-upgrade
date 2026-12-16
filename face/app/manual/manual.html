@@ -593,6 +593,24 @@ tr:last-child td { border-bottom: 0; }
   </table>
 </section>
 
+<!-- 6장 이어서: 2.1.6 -->
+<section class="sheet">
+  <h3 style="margin-top:0">⑩ 2.1.6에서 더해진 것</h3>
+  <div class="two">
+    <figure class="shot" style="margin-top:4px"><img src="img/shot-share-stop.webp" alt="내 몫을 다 썼을 때"><figcaption>내 몫을 다 썼을 때 — 입력창 위 띠와 알림</figcaption></figure>
+    <figure class="shot" style="margin-top:4px"><img src="img/shot-localai.webp" alt="로컬 AI 추천과 설치"><figcaption>이 컴퓨터에 맞는 로컬 AI 추천과 설치</figcaption></figure>
+  </div>
+  <table>
+    <tr><th style="width:27%">기능</th><th>쓰는 법</th></tr>
+    <tr><td><b>내 몫을 다 쓰면 멈추기</b></td><td>계정을 나눠 쓸 때(사람 수 2명 이상) 80%에 미리 알리고, 다 쓰면 다시 쓸 수 있는 때와 함께 알려요. 하던 일은 끊지 않아요. 사용량은 1분마다 재므로 알림이 1~2분 늦을 수 있어요.</td></tr>
+    <tr><td><b>이번만 더 쓰기</b></td><td>급할 때 누르면 그 요청 하나만 보내요. 묻기만 하게 하려면 ⚙ 설정 → <b>계정 → 「내 몫을 다 쓰면 멈추기」</b>를 꺼요.</td></tr>
+    <tr><td><b>다른 AI로 이어 하기</b></td><td>몫이 남은 AI나 로컬 AI를 고르면 지금까지의 대화를 글로 묶어 넘겨요. 쓰던 글은 그대로 남아요.</td></tr>
+    <tr><td><b>로컬 AI 추천과 설치</b></td><td>⚙ 설정 → <b>세션 기본값 → 로컬 AI</b>, 또는 꺼져 있는 <b>「로컬」</b> 단추. 그래픽카드와 메모리를 보고 맞는 모델을 추천해요. 로컬 AI 프로그램(Ollama)이 없으면 함께 설치해요. 무료이고, 받을 용량은 단추에 적혀 있어요.</td></tr>
+    <tr><td><b>예약 실행</b></td><td>몫을 다 썼으면 그 예약을 쉬고 까닭을 예약 목록에 남겨요.</td></tr>
+  </table>
+  <div class="box warn"><div class="bt">이런 것은 멈추지 못해요</div>터미널 화면에 직접 친 글, 웹이나 휴대폰 앱에서 같은 계정으로 쓴 것, 몫을 재지 않는 Gemini는 해당하지 않아요.</div>
+</section>
+
 <!-- 7장 -->
 <section class="sheet">
   <div class="ch-art" style="background-image:url('img/ch7.webp')"></div>
@@ -658,13 +676,13 @@ tr:last-child td { border-bottom: 0; }
 
   <h3>계정 공유 — 내 몫 정하기</h3>
   <div class="two">
-  <p>머리줄의 <b>「계정 공유」</b> 칩을 누르면 작은 창이 떠요. <b>－ / ＋</b>로 이 계정을 쓰는 사람 수를 바꾸면, 계정 한도를 사람 수로 나눈 만큼이 <b>「내 몫」</b>이 돼요. Claude·Codex 계정마다 주간·5시간 내 몫이 막대로 보이고, 몫을 넘으면 보내기 전에 한 번 물어봐요(막지는 않아요). 같은 값은 ⚙ 설정 → <b>계정 → 「계정 공유」</b>에서도 바꿀 수 있어요. 항목 옆 <b>ⓘ</b>에 마우스를 올리면 설명 말풍선이 떠요. 입력창 바로 위에도 같은 값이 <b>사용량 배지</b>로 보여요(나눠 쓰면 「내 몫 18% / 25%」, 혼자 쓰면 「오늘 N번」) — 누르면 같은 작은 창이 열려요.</p>
+  <p>머리줄의 <b>「계정 공유」</b> 칩을 누르면 작은 창이 떠요. <b>－ / ＋</b>로 이 계정을 쓰는 사람 수를 바꾸면, 계정 한도를 사람 수로 나눈 만큼이 <b>「내 몫」</b>이 돼요. Claude·Codex 계정마다 주간·5시간 내 몫이 막대로 보이고, 80%를 쓰면 미리 알리고, 다 쓰면 <b>「내 몫을 다 썼어요」</b>와 다시 쓸 수 있는 때를 보여 주며 보내기를 멈춰요(6장 ⑩). 같은 값은 ⚙ 설정 → <b>계정 → 「계정 공유」</b>에서도 바꿀 수 있어요. 항목 옆 <b>ⓘ</b>에 마우스를 올리면 설명 말풍선이 떠요. 입력창 바로 위에도 같은 값이 <b>사용량 배지</b>로 보여요(나눠 쓰면 「내 몫 18% / 25%」, 혼자 쓰면 「오늘 N번」) — 누르면 같은 작은 창이 열려요.</p>
     <figure class="shot" style="margin-top:4px"><img src="img/shot-share-tip.webp" alt="계정 공유 작은 창과 말풍선"><figcaption>계정 공유 칩을 누른 모습 — 4명이 나눠 쓰는 계정, ⓘ 말풍선</figcaption></figure>
   </div>
   <table>
     <tr><th style="width:24%">함께 쓰는 사람</th><th style="width:20%">내 몫</th><th>이런 뜻이에요</th></tr>
     <tr><td>1명(혼자)</td><td>100%</td><td>몫 계산을 하지 않아요(기본값).</td></tr>
-    <tr><td>2명</td><td>50%</td><td>주간 한도의 절반을 넘기면 보내기 전에 물어봐요.</td></tr>
+    <tr><td>2명</td><td>50%</td><td>주간 한도의 절반을 쓰면 보내기를 멈춰요. 급하면 「이번만 더 쓰기」로 보낼 수 있어요.</td></tr>
     <tr><td>4명</td><td>25%</td><td>예: 계정 사용률이 18%만큼 늘었는데 그동안 이 PC가 쓰고 있었다면 「18% / 25%」.</td></tr>
   </table>
   <p style="font-size:13px;color:var(--sub)">같은 시간에 다른 선생님도 쓰면 양쪽 모두에 조금씩 잡혀 실제보다 많게 보일 수 있어요(덜 쓰게 되는 쪽으로 틀려요). 매주 한도가 새로 시작되면 0부터 다시 세요.</p>

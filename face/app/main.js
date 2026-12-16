@@ -79,7 +79,7 @@
   const AGENT_NAME = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', local: '로컬 AI' };
   // v2.96.2(2026-10-27 사용자 결정, 옛 v2.76 한 줄 안내 대체): 입력창 위 긴 안내 글은 없앴다. 프로그램이 없거나 계정이 0개인
   // 에이전트 버튼은 **비활성**(누를 수 없음) + 마우스를 올리면 짧은 말풍선. 고른 쪽이 꺼지면 켜진 쪽으로 옮긴다. 둘 다 꺼지면 막지 않는다(할 수 있는 게 없어짐).
-  const OFF_TIP = { local: '로컬 AI 프로그램(Ollama)이 꺼져 있거나 받은 모델이 없음 — 무료 · 이 컴퓨터 안에서만 도는 대화 전용 AI', missing: '프로그램 없음 — IRIS 설치 파일을 다시 실행하면 받습니다', account: '계정 연결 안 됨 — 대시보드에서 계정을 추가하면 켜집니다', gemini: 'Gemini 프로그램(agy) 없음 — IRIS 설치 파일을 다시 열어 구독 고르기에서 「Google AI Pro(Gemini)」를 고르면 받고 구글 로그인까지 합니다' };
+  const OFF_TIP = { local: '로컬 AI 프로그램(Ollama)이 꺼져 있거나 받은 모델이 없음 — 누르면 이 컴퓨터에 맞는 무료 AI를 추천하고 설치합니다', missing: '프로그램 없음 — IRIS 설치 파일을 다시 실행하면 받습니다', account: '계정 연결 안 됨 — 대시보드에서 계정을 추가하면 켜집니다', gemini: 'Gemini 프로그램(agy) 없음 — IRIS 설치 파일을 다시 열어 구독 고르기에서 「Google AI Pro(Gemini)」를 고르면 받고 구글 로그인까지 합니다' };
   function agentOff() {
     const off = {};
     for (const k of ACCT?.missing || []) if (AGENTS[k]) off[k] = 'missing';
@@ -113,8 +113,9 @@
     $('#btn-folder').hidden = setupMode === 'switch'; $('#btn-compare').hidden = !!s;
     $('#setup-apply').hidden = setupMode !== 'switch'; $('#setup-cancel').hidden = setupMode !== 'switch';
     $('#btn-tune').hidden = !s; $('#btn-tune').classList.toggle('active', setupMode === 'switch');
+    document.dispatchEvent(new CustomEvent('iris:agent'));
   }
-  document.querySelectorAll('.seg-agent .seg-btn').forEach(b => b.onclick = () => { if (b.getAttribute('aria-disabled') === 'true') return; sel.agent = b.dataset.agent; saveSel(); renderSetup(); });
+  document.querySelectorAll('.seg-agent .seg-btn').forEach(b => b.onclick = () => { if (b.getAttribute('aria-disabled') === 'true') { if (b.dataset.agent === 'local') openLocal(); return; } sel.agent = b.dataset.agent; saveSel(); renderSetup(); });
   $('#sel-model').onchange = (e) => { sel.model[sel.agent] = e.target.value; saveSel(); renderSetup(); };
   $('#sel-effort').onchange = (e) => { sel.effort[sel.agent] = e.target.value; saveSel(); };
   $('#btn-tune').onclick = () => {
@@ -128,6 +129,7 @@
     const to = `${AGENT_KO[c.agent]} ${$('#sel-model').selectedOptions[0]?.textContent}${effTxt(c.effort)}`;
     const cross = c.agent !== s.agent;
     // 로컬 AI 대화를 다른 AI 로 이어 가면 앞 대화가 밖으로 나간다 — 모르고 하지 않게
+    if (cross && !(await shareGate([c.agent]))) return; // 넘기면 그 AI 로 첫 요청이 나간다
     if (cross && s.agent === 'local' && !(await Dialog.confirm(`이 대화는 지금까지 이 컴퓨터 안에만 있었어요.\n${AGENT_NAME[c.agent] || c.agent}(으)로 이어 가면 앞 대화 내용이 AI 회사 서버로 보내져요. 계속할까요?`, { okLabel: '보내고 이어 가기', danger: true }))) return;
     if (!cross && !s.sessionId) { await Dialog.alert('첫 메시지를 보낸 뒤에 바꿀 수 있습니다.'); return; }
     const msg = cross
@@ -170,7 +172,8 @@
       else if (m.type === 'status') { const s = sessions.find(x => x.id === m.id); if (s) { s.status = m.status; render(); if (m.id === current) Transcript.setBusy(m.status === 'busy'); Notify.onStatus(m, s, liveN(m.id)); } }
       else if (m.type === 'replay') { if (m.id === current && term) { term.reset(); term.write(m.data); } }
       else if (m.type === 'output') { if (m.id === current && term) term.write(m.data); }
-      else if (m.type === 'schedule') Schedule.onChange();
+      else if (m.type === 'localai') LocalSetup.onJob(m.job);
+      else if (m.type === 'schedule') { Schedule.onChange(); if (m.rested) Notify.external({ title: '내 몫을 다 써서 예약 하나를 쉬었어요', sub: '설정의 「예약」에서 다시 할 수 있는 때를 볼 수 있어요.', status: 'attention', force: true }); }
       else if (m.type === 'transcript') { if (m.id === current) { if (m.reset) Transcript.render(m.items, m.meta); else Transcript.append(m.items, m.meta); afterTranscript(m.meta); Canvas.onItems(m.id, m.items, !!m.reset, cur()?.cwd); } }
       else if (m.type === 'activity') { if (m.id === current) { const s = cur(); if (s?.status === 'busy') Transcript.setBusy(true, m.text); } }
       else if (m.type === 'prompt') { const s = sessions.find(x => x.id === m.id); if (s) { s.prompt = m.prompt; if (m.id === current) Approval.render(s); } } // 확인 카드(v2.43): 노란불의 질문·선택지
@@ -658,6 +661,43 @@
 
   // ---------- 보내기: 세션이 있으면 그 세션으로, 없으면 고른 폴더·조합으로 새 세션 ----------
   const ta = $('#composer-text');
+  // ---------- 공유 계정 내 몫을 다 썼을 때(P18 2026-12-16 5차, 사용자 결정 = 다 쓰면 멈추기 — 11-12 의 「막지 않음」을 대체) ----------
+  // 「멈추기」(cfg.shareStop, 기본 켬) = 「이번만 더 쓰기」를 눌러야 그 요청 하나만 나간다. 끄면 예전처럼 묻기만. 하던 일은 끊지 않는다.
+  // 몫은 어림값(1분마다 · 동시에 쓰면 많게 잡힘)이라 완전히 잠그지 않는다. 터미널 화면에 직접 친 글은 거치지 않는다.
+  const shareOthers = (agent) => { const off = agentOff(); return Object.keys(AGENTS || {}).filter((k) => k !== agent && !off[k] && !LocalUse.status(k).over); };
+  /** 보내도 되면 true. move = 막혔을 때 다른 AI 로 이어 하기 단추를 보일 에이전트 */
+  async function shareGate(agents, { move = null, both = false } = {}) {
+    const over = [...new Set(agents)].map((a) => ({ a, j: LocalUse.status(a) })).filter((x) => x.j.over); if (!over.length) return true;
+    const stop = Settings.get().shareStop !== false, canMove = !!move;
+    const rows = over.map(({ a, j }) => `<p><b>${esc(AGENT_NAME[a] || a)}</b> 계정을 ${LocalUse.people()}명이 나눠 쓰고 있어요. 한 사람 몫은 ${LocalUse.P(j.quota)}인데 ${j.why === 'h5' ? '5시간 한도에서' : '이번 주에'} <b>${LocalUse.P(j.why === 'h5' ? j.h5 : j.week)}</b>를 썼어요.</p><p>${esc(ShareJudge.again(j))}</p>`).join('');
+    const tail = `${both ? '<p>두 AI에 함께 물으면 더 많이 써요.</p>' : ''}<p>${stop ? '쓴 글은 그대로 남아 있어요.' : '더 쓰면 다른 선생님들이 쓸 양이 줄어요. 그래도 보낼까요?'}</p>`;
+    const MOVE = '다른 AI로 이어 하기';
+    const r = await Dialog.choose(stop
+      ? { title: '내 몫을 다 썼어요', html: rows + tail, confirm: canMove, cancelLabel: '닫기', extraLabel: '이번만 더 쓰기', okLabel: canMove ? MOVE : '알겠어요' }
+      : { title: '내 몫을 다 썼어요', html: rows + tail, extraLabel: canMove ? MOVE : '', okLabel: '그래도 보내기' });
+    if (r === (stop ? 'extra' : 'ok')) return true;
+    if (canMove && r === (stop ? 'ok' : 'extra')) await shareMove(move);
+    return false;
+  }
+  /** 몫이 남은 AI 고르기 → 첫 화면이면 AI 만 바꾸고, 대화 중이면 「조합 바꾸기」와 같은 길로 넘긴다(쓰던 글은 그대로) */
+  async function shareMove(agent) {
+    const list = shareOthers(agent); if (!list.length) return openLocal(); // 이어 할 AI 가 없으면 로컬 AI 추천·설치로
+    const left = (k) => { const j = LocalUse.status(k); return k === 'local' ? '이 컴퓨터 안에서만 도는 AI · 한도 없음' : j.s ? `내 몫 ${LocalUse.P(Math.max(j.week, j.h5))} / ${LocalUse.P(j.quota)}` : k === 'codex' ? '내 몫 측정 준비 중' : '내 몫을 재지 않는 계정'; };
+    let pick = list[0]; const on = (e) => { if (e.target.name === 'share-ai') pick = e.target.value; };
+    document.addEventListener('change', on);
+    const r = await Dialog.choose({ title: '어떤 AI로 이어 할까요?', html: `<div class="share-pick" role="radiogroup">${list.map((k, i) => `<label><input type="radio" name="share-ai" value="${esc(k)}"${i ? '' : ' checked'}><span><b>${esc(AGENT_NAME[k] || k)}</b><small>${esc(left(k))}</small></span></label>`).join('')}</div>`, extraLabel: '로컬 AI 추천 보기', okLabel: '이 AI로' });
+    document.removeEventListener('change', on); if (r === 'extra') return openLocal(); if (r === 'ok') await moveTo(pick);
+  }
+  const openLocal = () => LocalSetup.open({ use: (id) => moveTo('local', id) });
+  /** 그 AI 로 바꾼다 — 첫 화면이면 고르기만, 대화 중이면 「조합 바꾸기」와 같은 길(확인 창 포함)로 넘긴다 */
+  async function moveTo(agent, model) {
+    if (Settings.isOpen()) Settings.hide();
+    const s = cur(), before = sel.agent; if (s && setupMode !== 'switch' && s.agent === agent && (!model || s.model === model)) return void ta.focus();
+    if (s) setupMode = 'switch';
+    sel.agent = agent; if (model) sel.model[agent] = model; saveSel(); renderSetup();
+    if (s) { await $('#setup-apply').onclick(); if (setupMode === 'switch') { setupMode = 'new'; sel.agent = before; saveSel(); renderSetup(); } } // 그만두었거나 실패
+    ta.focus();
+  }
   ta.addEventListener('input', autoGrow);
   Drafts.init({ textarea: ta, files: attachments, profile: () => Profile.me()?.id || '', onLoad: () => { autoGrow(); renderAttach(); try { History.reset(); } catch {} } });
   function autoGrow() { ta.style.height = 'auto'; ta.style.height = Math.min(190, ta.scrollHeight) + 'px'; }
@@ -666,9 +706,7 @@
     let text = withAttachments(typed); if (!text.trim()) return;
     const btn = $('#btn-send'); if (btn.disabled) return;
     const s = cur(), draftKey = Drafts.key(); // 보내는 사이 다른 대화로 옮겨도 그 대화의 글을 지우지 않게
-    // 공유 계정 내 몫(P18 — 사용자 결정: 계정 사용률 ÷ 인원, 넘으면 보내기 전 확인 · 막지 않음)
-    const ms = LocalUse.status(s?.agent || currentSel().agent);
-    if (ms.over && !(await Dialog.confirm('', { title: '내 몫을 넘었어요', html: `<p>이 계정을 <b>${LocalUse.people()}명</b>이 나눠 쓰고 있어요. 한 사람 몫은 한도의 ${LocalUse.P(ms.quota)}인데, 이 PC 는 주간 <b>${LocalUse.P(ms.s.mineWeek)}</b> · 5시간 <b>${LocalUse.P(ms.s.mine5h)}</b>를 썼어요.</p><p>더 쓰면 다른 선생님들이 쓸 양이 줄어듭니다. 그래도 보낼까요?</p>`, okLabel: '그래도 보내기' }))) return;
+    const who = s?.agent || currentSel().agent; if (!(await shareGate([who], { move: who }))) { ta.focus(); return; }
     // 개인정보 확인(P18 2026-11-24 사용자 선택 4번): 글만 이 화면에서 검사, 막지 않고 고르게 — 가린 글은 요청문·이력 모두 가린 채로
     if (Settings.get().privacyCheck !== false && (s?.agent || currentSel().agent) !== 'local') { // 로컬 AI 는 이 컴퓨터 밖으로 나가지 않는다
       btn.disabled = true; let safe; const busyTip = setTimeout(() => { $('#attach-list').insertAdjacentHTML('beforeend', '<span class="attach" id="pv-busy">첨부 살피는 중…</span>'); }, attachments.length ? 400 : 1e9);
@@ -708,38 +746,61 @@
     const fmt = (t) => t >= 1e6 ? (t / 1e6).toFixed(1) + 'M' : t >= 1e3 ? Math.round(t / 1e3) + 'K' : String(t);
     const P = (v) => `${Math.round((v || 0) * 100)}%`;
     const people = () => Math.max(1, Number(Settings.get().sharePeople) || 1);
-    const provOf = (agent) => (agent === 'codex' ? 'codex' : agent === 'gemini' || agent === 'local' ? null : 'anthropic'); // Gemini 는 중계기 밖(공유 몫 계산 없음)
     const agentNow = () => cur()?.agent || sel?.agent || 'claude';
     /** 그 에이전트 계정에서 내 몫을 넘었나 → { over, week, h5, quota } (사람 수 1 이거나 측정값 없으면 over=false) */
     function status(agent = agentNow()) {
-      const n = people(), s = share?.[provOf(agent)], quota = 1 / n;
-      if (n < 2 || !s) return { over: false, quota, s };
-      return { over: (s.mineWeek || 0) >= quota || (s.mine5h || 0) >= quota, quota, s, near: (s.mineWeek || 0) >= quota * 0.8 };
+      const s = share?.[ShareJudge.provider(agent)]; return { ...ShareJudge.judge(s, people()), s };
     }
+    // 80%·다 씀을 넘는 순간 한 번 알린다(일하는 도중에도). 내려가면(새 주·새 5시간) 다시 알릴 수 있게 지운다.
+    const TOLD = 'iris.share.told';
+    function tell() {
+      if (!share || window.__cap) return;
+      let told = {}; try { told = JSON.parse(localStorage.getItem(TOLD) || '{}') || {}; } catch {}
+      for (const agent of ['claude', 'codex']) {
+        const j = status(agent), level = !j.s ? 0 : j.over ? (j.why === 'week' ? 3 : 2) : j.near ? 1 : 0, was = told[agent] || 0; if (level === was) continue;
+        told[agent] = level; if (level < was) continue;
+        const name = AGENT_NAME[agent], stop = Settings.get().shareStop !== false;
+        if (level === 1) Notify.external({ title: `${name} 내 몫이 얼마 안 남았어요`, sub: `${P(j.quota)} 가운데 ${P(Math.max(j.week, j.h5))}를 썼어요. 큰 일은 나눠서 맡겨 주세요.`, status: 'attention', force: true });
+        else Notify.external({ title: `${name} ${level === 3 ? '이번 주' : '5시간'} 내 몫을 다 썼어요`, sub: `${ShareJudge.again(j)}${stop ? ' 하던 일은 끝까지 마쳐요.' : ''}`, status: 'attention', force: true });
+      }
+      try { localStorage.setItem(TOLD, JSON.stringify(told)); } catch {}
+    }
+    /** 입력창 위 띠: 지금 고른 AI 의 내 몫이 얼마 안 남았거나 다 썼을 때 */
+    function band(st) {
+      const el = $('#share-band'); if (!el) return;
+      el.hidden = !(st.over || st.near); if (el.hidden) { el.innerHTML = ''; return; }
+      el.classList.toggle('over', st.over);
+      const html = st.over ? `<span><b>${st.why === 'h5' ? '5시간' : '이번 주'} 내 몫을 다 썼어요</b><small>${esc(ShareJudge.again(st))}</small></span><button type="button" class="text-btn outline" data-share="move">다른 AI로 이어 하기</button>`
+        : `<span><b>내 몫이 얼마 안 남았어요</b><small>${P(st.quota)} 가운데 ${P(Math.max(st.week, st.h5))}를 썼어요.</small></span>`;
+      if (el.innerHTML !== html) el.innerHTML = html; // 같은 글을 다시 읽어 주지 않게
+    }
+    $('#share-band')?.addEventListener('click', (e) => { if (e.target.closest('[data-share=move]')) shareMove(agentNow()); });
     const ICON = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><circle cx="9" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="17" cy="9" r="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15.5 14.2c2.6-.3 4.6 1.3 5 4.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
     function draw() {
       const el = $('#local-usage'); if (!el || !last) return;
       const n = people(), st = status();
-      el.hidden = false;
+      el.hidden = false; band(st);
       el.classList.remove('over', 'near');
       el.classList.toggle('shared', n >= 2);
       let txt;
-      if (n >= 2 && st.s) { txt = `${n}명 · 내 몫 ${P(st.s.mineWeek)} / ${P(st.quota)}`; el.classList.toggle('over', st.over); el.classList.toggle('near', !st.over && st.near); }
+      if (n >= 2 && st.s) { txt = st.over ? `${n}명 · 내 몫을 다 썼어요` : `${n}명 · 내 몫 ${P(st.week)} / ${P(st.quota)}`; el.classList.toggle('over', st.over); el.classList.toggle('near', !st.over && st.near); }
       else txt = n >= 2 ? `${n}명 · 측정 준비 중` : '혼자 사용';
       el.innerHTML = `${ICON}<b>계정 공유</b><span>${esc(txt)}</span>`;
       // 입력창 위 배지(같은 값을 짧게): 나눠 쓰면 「내 몫 18% / 25%」, 혼자면 「오늘 N번」
       const dk = $('#dock-usage');
       if (dk) { dk.hidden = false; dk.className = `dock-usage${el.classList.contains('over') ? ' over' : el.classList.contains('near') ? ' near' : ''}`;
-        dk.innerHTML = `${ICON}<span>${esc(n >= 2 ? (st.s ? `내 몫 ${P(st.s.mineWeek)} / ${P(st.quota)}` : `${n}명 · 측정 준비 중`) : `오늘 ${last.today.requests}번`)}</span>`; }
+        dk.innerHTML = `${ICON}<span>${esc(n >= 2 ? (st.s ? (st.over ? '내 몫을 다 썼어요' : `내 몫 ${P(st.week)} / ${P(st.quota)}`) : `${n}명 · 측정 준비 중`) : `오늘 ${last.today.requests}번`)}</span>`; }
       if (TeamPop.isOpen()) TeamPop.render();
     }
     async function refresh(force) {
       try { last = await (await fetch('/api/usage/local' + (force ? '?force=1' : ''))).json(); } catch {}
       try { share = await (await fetch('/api/usage/share')).json(); } catch {}
-      draw();
+      draw(); tell();
     }
     refresh(); setInterval(refresh, 60000);
     document.addEventListener('iris:cfg-change', draw);
+    document.addEventListener('iris:share-refresh', () => refresh());
+    let seen = ''; document.addEventListener('iris:agent', () => { const a = agentNow(); if (a !== seen) { seen = a; draw(); } }); // 대화·AI 를 바꾸면 그 AI 의 몫으로
     return { refresh, draw, status, people, P, fmt, data: () => ({ last, share }) };
   })();
 
@@ -755,14 +816,14 @@
     function render() {
       if (!box) return;
       const n = LocalUse.people(), { last, share } = LocalUse.data(), q = 1 / n;
-      const acct = (name, key) => { const s = share?.[key]; if (!s) return ''; return `<div class="tp-acct"><div class="tp-acct-h">${name}</div>
-        ${bar('주간 내 몫', s.mineWeek, q, s.accountWeek, `이번 주 이 PC가 쓴 양이에요. 한 사람 몫(한도의 ${LocalUse.P(q)})과 견줘요. 매주 한도가 새로 시작되면 0부터예요.`)}
-        ${bar('5시간 내 몫', s.mine5h, q, s.account5h, '최근 5시간 동안 이 PC가 쓴 양이에요. 5시간 한도도 사람 수로 똑같이 나눠요.')}</div>`; };
+      const acct = (name, key) => { const s = share?.[key]; if (!s) return ''; const j = ShareJudge.judge(s, n); return `<div class="tp-acct"><div class="tp-acct-h">${name}</div>
+        ${bar('주간 내 몫', j.week, q, s.accountWeek, `이번 주 이 PC가 쓴 양이에요. 한 사람 몫(한도의 ${LocalUse.P(q)})과 견줘요. 매주 한도가 새로 시작되면 0부터예요.`)}
+        ${bar('5시간 내 몫', j.h5, q, s.account5h, '최근 5시간 동안 이 PC가 쓴 양이에요. 5시간 한도도 사람 수로 똑같이 나눠요.')}${j.over ? `<p class="tp-done">내 몫을 다 썼어요. ${esc(ShareJudge.again(j))}</p>` : ''}</div>`; };
       const body = n >= 2
         ? ((share?.anthropic || share?.codex) ? acct('Claude 계정', 'anthropic') + acct('Codex 계정', 'codex')
           : `<p class="tp-note">아직 잴 값이 없어요. 계정 대시보드(중계기)가 돌아가는 PC에서 AI에게 일을 시키면 몇 분 안에 채워져요. <i class="tip-i" tabindex="0" data-tip="내 몫은 계정 대시보드가 알려 주는 계정 사용률로 계산해요. 대시보드가 없는 PC에서는 잴 수 없어서 오늘 요청 횟수만 보여요.">i</i></p>`)
         : '<p class="tp-note">지금은 혼자 쓰는 계정으로 되어 있어요. 구독 계정을 다른 선생님과 함께 쓰면 사람 수를 올려 주세요. 한도를 사람 수로 나눈 만큼이 「내 몫」이 돼요.</p>';
-      box.innerHTML = `<div class="tp-head"><b>계정 공유</b> <i class="tip-i" tabindex="0" data-tip="구독 계정 하나를 여럿이 쓸 때, 한도를 사람 수로 나눠 한 사람 몫을 정해요. 몫을 넘으면 보내기 전에 한 번 물어봐요 — 막지는 않아요.">i</i></div>
+      box.innerHTML = `<div class="tp-head"><b>계정 공유</b> <i class="tip-i" tabindex="0" data-tip="구독 계정 하나를 여럿이 쓸 때, 한도를 사람 수로 나눠 한 사람 몫을 정해요. 몫을 다 쓰면 보내기를 멈춰요 — 급하면 「이번만 더 쓰기」로 보낼 수 있어요. 설정에서 묻기만 하게 바꿀 수 있어요.">i</i></div>
         <div class="tp-people"><span>이 계정을 쓰는 사람</span><div class="tp-step"><button type="button" data-tp="-" aria-label="한 명 줄이기">－</button><b>${n}명</b><button type="button" data-tp="+" aria-label="한 명 늘리기">＋</button></div></div>
         <div class="tp-quota">${n >= 2 ? `한 사람 몫 = 한도의 <b>${LocalUse.P(q)}</b>` : '혼자 사용 — 몫을 세지 않아요'}</div>
         ${body}
@@ -939,6 +1000,7 @@
   });
   let lastEscAt = 0;
   function onEscape() {
+    if (!Dialog.ownsEscape() && LocalSetup.close()) return;
     const now = Date.now(); if (now - lastEscAt < 300) return; lastEscAt = now;
     if (renaming) { renaming.cancel(); return; }      // 이름 고치는 중 Esc = 고치기 취소만(작업 중단 아님, v2.85)
     if (Dialog.ownsEscape()) return;                   // 확인 창을 닫는 Esc 는 그 창의 것(작업 중단으로 새지 않게, P18 2026-11-24)
@@ -992,6 +1054,7 @@
     render(); const ta2 = $('#composer-text'); ta2.value = text; ta2.dispatchEvent(new Event('input', { bubbles: true })); ta2.focus(); ta2.setSelectionRange(ta2.value.length, ta2.value.length);
   } });
   Templates.init({ composer: $('#composer-text') });
+  $('#st-localai').onclick = () => openLocal();
   Schedule.init({ agents: () => AGENTS, headers: () => Profile.headers(), cwd: () => cur()?.cwd || folder?.path || '', draft: () => $('#composer-text').value.trim() });
   Migrate.init({ headers: () => Profile.headers() });
   ChatExport.init({ current: () => (cur() && !cur().locked ? cur() : null), headers: () => Profile.headers() });
@@ -1007,8 +1070,7 @@
   Compare.init({ agents: () => AGENTS, off: agentOff, folder: () => (cur() ? { path: cur().cwd, name: shortPath(cur().cwd) } : folder), session: (id) => sessions.find((x) => x.id === id), headers: () => Profile.headers(), api, effort: effortFor,
     pick: (id) => { if (sessions.some((x) => x.id === id)) select(id); },
     guard: async (text, agents) => { // 보내기 전 확인은 보통 보내기와 같게(몫 넘음 · 개인정보)
-      const over = [...new Set(agents)].filter((a) => LocalUse.status(a).over);
-      if (over.length && !(await Dialog.confirm(`${over.map((a) => AGENT_NAME[a] || a).join('·')} 계정은 내 몫을 넘었어요. 두 AI에 함께 물으면 더 많이 씁니다. 그래도 보낼까요?`, { okLabel: '그래도 보내기' }))) return null;
+      if (!(await shareGate(agents, { both: true }))) return null;
       if (Settings.get().privacyCheck !== false && agents.some((a) => a !== 'local')) { const safe = await PrivacyCheck.checkAll(text, []); return safe == null ? null : safe.text; }
       return text;
     } });
@@ -1021,6 +1083,7 @@
       { name: '새 대화', key: 'Ctrl+N', words: '새 세션 요청', run: () => { goHome(); FolderPicker.show(); } },
       { name: '지난 대화 검색', key: 'Ctrl+Shift+F', words: '찾기 기록', run: () => Search.open() },
       { name: '두 AI 견주기', words: '비교 나란히 클로드 코덱스', run: () => Compare.open(ta.value.trim()) },
+      { name: '로컬 AI 추천과 설치', words: '올라마 Ollama sLLM 무료 모델 받기', run: () => openLocal() },
       { name: Canvas.isOpen() ? '캔버스 닫기' : '캔버스 열기', key: 'Ctrl+Shift+K', words: '미리보기 문서 파일', when: () => !!cur(), run: () => Canvas.show(!Canvas.isOpen(), { user: true }) },
       { name: '대화 내보내기', words: '한글 워드 저장 파일', when: () => !!cur(), run: () => $('#btn-export').click() },
       { name: '자주 쓰는 요청', words: '서식함', run: () => Templates.open() },
@@ -1035,7 +1098,7 @@
       { name: '튜토리얼 다시 보기', words: '처음 배우기', run: () => Tutorial.open({ replay: true }) },
       { name: '글자 크게', key: 'Ctrl++', words: '확대', run: () => Settings.fontStep(10) }, { name: '글자 작게', key: 'Ctrl+-', words: '축소', run: () => Settings.fontStep(-10) },
     ] });
-  WhatsNew.init({ go: (g) => { if (g === 'palette') Palette.open(); else if (g === 'compare') Compare.open(); else if (g === 'health') { Settings.show('about'); Settings.healthCheck(); } else Settings.show(g); } });
+  WhatsNew.init({ go: (g) => { if (g === 'palette') Palette.open(); else if (g === 'local') openLocal(); else if (g === 'compare') Compare.open(); else if (g === 'health') { Settings.show('about'); Settings.healthCheck(); } else Settings.show(g); } });
   Canvas.init({ composer: $('#composer-text') }); // 캔버스(P18) — AI 가 만드는 파일을 대화 옆에서 실시간으로
   // 개인 공간(P18): 잠긴 세션은 목록에서 빼고 개수만 칩에. 공간이 바뀌면 통로에 새 열쇠를 알리고, 지금 보던 세션이 남의 것이 되면 홈으로.
   function visibleOnly(list) { const all = Array.isArray(list) ? list : []; const vis = all.filter((s) => !s.locked); try { Profile.setLockedCount(all.length - vis.length); } catch {} return vis; }

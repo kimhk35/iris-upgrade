@@ -31,9 +31,9 @@ export function clean(x, { exists = (p) => { try { return fs.statSync(p).isDirec
 }
 
 export class Scheduler {
-  /** run(item) → 세션 { id } · busy(id) → 그 세션이 아직 일하는 중인가 · ready(agent) → 중계기가 준비됐나 */
-  constructor({ file, run, busy = () => false, ready = async () => true, broadcast = () => {}, log = () => {}, now = () => Date.now() }) {
-    Object.assign(this, { file, run, busy, ready, broadcast, log, now }); this.timer = null; this.ticking = false;
+  /** run(item) → 세션 { id } · busy(id) → 그 세션이 아직 일하는 중인가 · ready(agent) → 중계기가 준비됐나 · blocked(agent) → 공유 계정 내 몫을 다 써서 쉬어야 하면 그 까닭(글), 아니면 null */
+  constructor({ file, run, busy = () => false, ready = async () => true, blocked = () => null, broadcast = () => {}, log = () => {}, now = () => Date.now() }) {
+    Object.assign(this, { file, run, busy, ready, blocked, broadcast, log, now }); this.timer = null; this.ticking = false;
     try { this.list = JSON.parse(fs.readFileSync(file, 'utf8')).list || []; } catch { this.list = []; }
   }
   #save() { fs.mkdirSync(path.dirname(this.file), { recursive: true }); const t = `${this.file}.tmp`; fs.writeFileSync(t, JSON.stringify({ list: this.list }, null, 2), 'utf8'); fs.renameSync(t, this.file); }
@@ -52,6 +52,8 @@ export class Scheduler {
   async #fire(s) {
     s.missedAt = null;
     if (s.lastSession && this.busy(s.lastSession)) { s.lastError = '앞 예약이 아직 일하는 중이라 이번은 건너뛰었어요.'; return this.#changed(); }
+    const why = this.blocked(s.agent); // 보는 사람이 없어 물을 수 없다 — 건너뛰고 까닭을 남긴다(P18 2026-12-16)
+    if (why) { s.lastError = why; this.log(`schedule skip(몫) ${s.name}`); this.#changed(); return this.broadcast({ type: 'schedule', rested: true }); }
     try {
       for (let i = 0; i < 12 && !(await this.ready(s.agent)); i++) await new Promise((r) => setTimeout(r, 5000));
       const rec = await this.run(s); s.lastSession = rec.id; s.lastAt = this.now(); s.lastError = null; this.log(`schedule run ${s.name} → ${rec.id}`);
