@@ -31,7 +31,7 @@ window.Backup = (() => {
     let pw = ''; const on = (e) => { if (e.target.id === 'bk-open-pw') pw = e.target.value; }; document.addEventListener('input', on);
     const go = Dialog.choose({ title: '이 백업을 되살릴까요?', okLabel: '되살리기', html: '<p>지금 있는 대화와 폴더는 덮어쓰지 않고, 없는 것만 다시 넣어요. 화면 설정은 백업 때의 것으로 바뀌어요.</p><p><input type="password" id="bk-open-pw" class="tl-in" autocomplete="off" placeholder="백업 암호" aria-label="백업 암호"></p>' }); setTimeout(() => $('#bk-open-pw')?.focus(), 0);
     const r = await go; document.removeEventListener('input', on); const f = $('#bk-open-pw'); if (f) f.value = ''; if (r !== 'ok') return; if (!pw) throw new Error('백업 암호를 적어 주세요.');
-    const j = await call('/open', { name, password: pw }); await Dialog.alert(`되살렸어요.\n\n대화 ${j.sessions}개${j.sessionsHad ? `(이미 있던 것 ${j.sessionsHad}개)` : ''}\n폴더 ${j.folders}개 · 서식 ${j.templates}개 · 예약 ${j.schedules}개(꺼진 채로)\n\n화면 설정은 IRIS를 새로 고치면 보여요.`);
+    const j = await call('/open', { name, password: pw }); await Dialog.alert(`되살렸어요.\n\n대화 ${j.sessions}개${j.sessionsHad ? `(이미 있던 것 ${j.sessionsHad}개)` : ''}\n폴더 ${j.folders}개 · 서식 ${j.templates}개 · 예약 ${j.schedules}개(꺼진 채로) · 모아 둔 답 ${j.keeps}개\n\n화면 설정은 IRIS를 새로 고치면 보여요.`);
   }
   const safe = (f) => (...a) => Promise.resolve().then(() => f(...a)).catch((e) => Dialog.alert(e.message)).finally(load);
   function onChange(m) { load(); if (m?.note) Notify.external({ title: m.note === 'missing' ? '백업할 곳이 보이지 않아요' : '자동 백업을 하지 못했어요', sub: m.note === 'missing' ? 'USB를 꽂으면 이어서 백업해요.' : '설정의 「백업·옮기기」에서 까닭을 볼 수 있어요.', status: 'attention', force: true }); }

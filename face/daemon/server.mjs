@@ -31,12 +31,13 @@ import { Templates } from './templates.mjs';
 import { exportDoc } from './export.mjs';
 import { listModels, defaultModel } from './localai.mjs';
 import { LocalSetup } from './localsetup.mjs';
-import { Scheduler, SAFE } from './schedule.mjs';
+import { Scheduler, SAFE, textCopies } from './schedule.mjs';
 import { McpKeys } from './mcpkeys.mjs';
 import { makePack, applyPack, badPassword } from './migrate.mjs';
 import { AutoBackup } from './autobackup.mjs';
 import { RosterStore, restoreCopy, countLabels, canRestore } from './roster.mjs';
 import { Batch } from './batch.mjs';
+import { Keeps } from './keeps.mjs';
 import '../app/privacy.js'; // 가리기 규칙을 화면과 함께 쓴다
 import * as recordAcl from './recordacl.mjs';
 import { Voice } from './voice.mjs';
@@ -159,6 +160,7 @@ const scheduler = new Scheduler({
   ready: async (agent) => agent === 'gemini' || agent === 'local' || !dashDir() || relayReady(agent),
   busy: (id) => ['busy', 'attention'].includes(sm.get(id)?.status),
   blocked: (agent) => { const j = shareMeter.blocked(agent, settings.get()); return j ? `내 몫을 다 써서 이번 예약은 쉬었어요. ${globalThis.ShareJudge.again(j)}` : null; },
+  texts: (dir, names) => textCopies(dir, names, (f) => extractText(f, { cacheDir: path.join(STATE, 'doc-cache'), log })),
   run: (x) => { const rec = sm.create({ cwd: x.cwd, agent: x.agent, model: x.model, effort: x.effort, ...SAFE, prompt: x.prompt }); const r = sm.get(rec.id); if (x.owner) r.owner = x.owner; sm.renameByUser(rec.id, `예약 · ${x.name}`); sm.save(); broadcastSessions(); log(`create ${rec.id} (예약) ${rec.cmdline}`); return rec; },
 });
 if (process.env.IRIS_FACE_SCHEDULE !== '0') scheduler.start();
@@ -177,11 +179,12 @@ const batch = new Batch({
   blocked: (agent) => { const j = shareMeter.blocked(agent, settings.get()); return j ? `내 몫을 다 써서 멈췄어요. ${globalThis.ShareJudge.again(j)} 남은 파일은 그때 이어서 할 수 있어요.` : null; },
   ready: async (agent) => agent === 'gemini' || agent === 'local' || !dashDir() || relayReady(agent),
 });
+const keeps = new Keeps({ file: path.join(STATE, 'keeps.json') }); // 모아 둔 답(7차)
 /** 옮기기 묶음 · 자동 백업 풀기. 있던 것은 덮지 않는다. */
 function openPackNow(buf, password, owner) {
   const r = applyPack(buf, { password, root: WS_ROOT, stateDir: STATE, claudeDir: CLAUDE_CONFIG_DIR, codexHome: CODEX_HOME, settings, templates, addSession: (x) => sm.adopt({ ...x, ...(owner ? { owner } : {}) }) });
-  let n = 0; const had = scheduler.info(owner); for (const x of r.scheduleList) { if (had.some((h) => h.name === x.name && h.prompt === x.prompt && h.time === x.time)) continue; // 이미 있는 예약은 겹쳐 만들지 않는다
-    try { scheduler.upsert({ ...x, id: undefined, enabled: false }, owner); n++; } catch {} } delete r.scheduleList; r.schedules = n; sm.save(); broadcastSessions(); log(`migrate open 대화 ${r.sessions}`);
+  let n = 0; const had = scheduler.info(owner); for (const x of r.scheduleList) { if (had.some((h) => h.name === x.name && h.prompt === x.prompt && h.time === x.time && h.kind === (x.kind || 'week'))) continue; // 이미 있는 예약은 겹쳐 만들지 않는다
+    try { scheduler.upsert({ ...x, id: undefined, enabled: false }, owner); n++; } catch {} } delete r.scheduleList; r.schedules = n; try { r.keeps = keeps.merge(r.keepList, owner); } catch (e) { r.keeps = 0; log(`keeps: ${e.message}`); } delete r.keepList; sm.save(); broadcastSessions(); log(`migrate open 대화 ${r.sessions}`);
   return r;
 }
 const RECORD_DIRS = () => [path.join(CLAUDE_CONFIG_DIR, 'projects'), path.join(CODEX_HOME, 'sessions'), STATE];
@@ -777,6 +780,19 @@ const server = http.createServer(async (req, res) => {
           if (p === '/api/batch/stop') { batch.stop(owner); return info(); }
           if (p === '/api/batch/clear') { batch.clear(owner); return info(); }
           if (p === '/api/batch/xlsx') return json(res, 200, batch.export(owner, roster.rules(owner).show, process.env.IRIS_FACE_EXPORT_DIR || path.join(os.homedir(), 'Downloads')));
+        }
+      } catch (e) { return json(res, 400, { error: e.message }); }
+    }
+    // ---- 모아 둔 답(7차): 글은 화면이 보낸 것이 아니라 이 PC 의 기록에서 읽는다 ----
+    if (p.startsWith('/api/keeps')) {
+      const owner = profileOf(req) || null, all = () => json(res, 200, { list: keeps.list(owner) });
+      try {
+        if (p === '/api/keeps' && req.method === 'GET') return all();
+        if (p === '/api/keeps/remove' && req.method === 'POST') { const b = await readBody(req); keeps.remove(b.id, owner); return all(); }
+        if (p === '/api/keeps/add' && req.method === 'POST') {
+          const b = await readBody(req), rec = sm.get(b.sid); if (!rec) return json(res, 404, { error: '대화를 찾을 수 없어요.' }); if (!canSee(rec, owner)) return json(res, 403, { error: '잠긴 개인 공간의 세션입니다' });
+          const it = (tails.get(rec.id) || pumpTail(rec))?.items?.find((x) => x.i === Number(b.i) && x.kind === 'assistant'); if (!it) return json(res, 404, { error: '이 답을 기록에서 찾지 못했어요.' });
+          keeps.add({ ref: rec.sessionId || rec.id, i: it.i, t: it.t, text: it.text, title: rec.title, agent: rec.agent }, owner); return all();
         }
       } catch (e) { return json(res, 400, { error: e.message }); }
     }

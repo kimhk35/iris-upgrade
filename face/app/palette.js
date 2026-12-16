@@ -7,7 +7,7 @@ window.Palette = (() => {
   const cho = (s) => [...s].map((c) => { const n = c.charCodeAt(0) - 0xac00; return n >= 0 && n < 11172 ? CHO[Math.floor(n / 588)] : c; }).join('');
   const KIND = { act: '하는 일', chat: '대화', folder: '폴더', set: '설정', tpl: '서식' };
   // 설정 낱말 → 묶음(settings.js PANES). 새 설정이 생기면 여기에 낱말을 더한다.
-  const SET = [['디자인', 'design', '모양 테마 색 글자 크기 별 애니메이션 무대 인트로 수학'], ['알림', 'notify', '완료 소리 윈도 알림'], ['세션 기본값', 'session', '로컬 AI 추천 설치 Ollama sLLM 권한 승인 샌드박스 이어 열기'], ['예약 실행', 'sched', '시간 매일 자동'], ['온톨로지', 'ontology', '역할 영역 프로젝트 구조 관계 지도'], ['도구', 'tools', 'MCP 스킬 플러그인 추가 열쇠'], ['확장 모듈', 'mods', '메신저 설치'], ['계정', 'account', '로그인 구독 공유 사람 수 인증 열쇠 잠금'], ['개인정보·기록', 'privacy', '가리기 앞 판 기록 폴더 권한'], ['백업·옮기기', 'move', '자동 백업 USB 되살리기 새 PC 묶음 이사'], ['업데이트·정보', 'about', '새 판 버전 설명서 튜토리얼']];
+  const SET = [['디자인', 'design', '모양 테마 색 글자 크기 별 애니메이션 무대 인트로 수학'], ['알림', 'notify', '완료 소리 윈도 알림'], ['세션 기본값', 'session', '로컬 AI 추천 설치 Ollama sLLM 권한 승인 샌드박스 이어 열기'], ['예약 실행', 'sched', '시간 매일 매달 말일 새 파일 폴더 자동'], ['온톨로지', 'ontology', '역할 영역 프로젝트 구조 관계 지도'], ['도구', 'tools', 'MCP 스킬 플러그인 추가 열쇠'], ['확장 모듈', 'mods', '메신저 설치'], ['계정', 'account', '로그인 구독 공유 사람 수 인증 열쇠 잠금'], ['개인정보·기록', 'privacy', '가리기 앞 판 기록 폴더 권한'], ['백업·옮기기', 'move', '자동 백업 USB 되살리기 새 PC 묶음 이사'], ['업데이트·정보', 'about', '새 판 버전 설명서 튜토리얼']];
   let box = null, opts = {}, all = [], shown = [], k = 0, prev = null;
   const isOpen = () => !!box && !box.hidden;
 

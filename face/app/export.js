@@ -27,7 +27,7 @@ window.ChatExport = (() => {
     const students = new Map(); const safe = (t) => (hide ? PrivacyCheck.hideAll(t, { students }).text : Roster.real(t));
     if (hide) for (const p of list) PrivacyCheck.scan(p.text, students); // 이름표를 먼저 모아 앞뒤 글이 같은 [학생N] 이 되게
     const st = 'body{font-family:"맑은 고딕","Malgun Gothic",sans-serif;font-size:11pt;line-height:1.7;color:#222;max-width:760px;margin:30px auto;padding:0 16px}h1{font-size:19pt;margin:0 0 4px}.w{color:#777;font-size:9.5pt;margin:0 0 18px}h2{font-size:11pt;margin:20px 0 4px;color:#2f4f9d}pre{background:#f3f3f1;padding:10px;white-space:pre-wrap;font-size:9.5pt}table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:4px 8px}blockquote{margin:0;padding-left:12px;border-left:3px solid #ccc;color:#555}';
-    return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta http-equiv="Content-Type" content="text/html; charset=utf-8"><title>${esc(safe(title))}</title><style>${st}</style></head><body><h1>${esc(safe(title))}</h1><p class="w">${esc(when)} · IRIS 대화</p>${list.map((p) => `<h2>${p.who === 'me' ? '나' : 'AI'}</h2>${body(safe(p.text))}`).join('\n')}</body></html>`;
+    return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta http-equiv="Content-Type" content="text/html; charset=utf-8"><title>${esc(safe(title))}</title><style>${st}</style></head><body><h1>${esc(safe(title))}</h1><p class="w">${esc(when)} · IRIS 대화</p>${list.map((p) => `<h2>${p.head ? esc(safe(p.head)) : p.who === 'me' ? '나' : 'AI'}</h2>${body(safe(p.text))}`).join('\n')}</body></html>`;
   }
   async function save() {
     const s = opts.current(); if (!s || busy) return; busy = true; draw();
@@ -37,6 +37,12 @@ window.ChatExport = (() => {
       close(); const yes = await Dialog.confirm(`${j.note ? `${j.note}\n\n` : ''}다운로드 폴더에 저장했어요.\n${j.name}`, { okLabel: '열기', cancelLabel: '닫기' });
       if (yes) await fetch('/api/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: j.path }) });
     } catch (e) { Dialog.alert(e.message); } finally { busy = false; if (isOpen()) draw(); }
+  }
+  /** 모아 둔 답(keeps.js): 고른 답만 같은 모양·같은 가리기로 */
+  async function saveAs(title, list, { format, hidden }) {
+    const was = hide; hide = hidden; let doc; try { doc = html(title, list, new Date().toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' })); } finally { hide = was; }
+    const r = await fetch('/api/export', { method: 'POST', headers: { 'content-type': 'application/json', ...(opts.headers?.() || {}) }, body: JSON.stringify({ title, format, html: doc }) }); const j = await r.json(); if (!r.ok) throw new Error(j.error || '저장하지 못했어요.');
+    if (await Dialog.confirm(`${j.note ? `${j.note}\n\n` : ''}다운로드 폴더에 저장했어요.\n${j.name}`, { okLabel: '열기', cancelLabel: '닫기' })) await fetch('/api/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: j.path }) });
   }
   function draw() {
     const sample = pairs.slice(0, 2).map((p) => { const t = p.text.replace(/\s+/g, ' ').slice(0, 110); return `<p><b>${p.who === 'me' ? '나' : 'AI'}</b> ${esc(hide ? PrivacyCheck.hideAll(t).text : Roster.real(t))}</p>`; }).join('');
@@ -61,5 +67,5 @@ window.ChatExport = (() => {
   }
   function close() { if (!isOpen() || busy) return false; box.hidden = true; return true; }
   function init(o) { opts = o; btn = $('#btn-more') || $('#btn-export'); $('#btn-export')?.addEventListener('click', () => (isOpen() ? close() : open())); }
-  return { init, open, close, isOpen, _pick: pick, _html: (t, l, h) => { hide = h; return html(t, l, '시험'); } };
+  return { init, open, close, isOpen, saveAs, _pick: pick, _html: (t, l, h) => { hide = h; return html(t, l, '시험'); } };
 })();

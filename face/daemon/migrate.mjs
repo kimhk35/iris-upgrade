@@ -51,8 +51,9 @@ export function makePack({ root, stateDir, sessions, parts, password, outDir = p
   if (parts.includes('settings')) {
     const s = read('settings.json') || {}; add('settings.json', JSON.stringify(Object.fromEntries(SET_KEYS.filter((k) => s[k] !== undefined).map((k) => [k, s[k]]))));
     const t = read('templates.json'); if (t) add('templates.json', JSON.stringify(t));
-    const c = read('schedules.json'); if (c?.list) add('schedules.json', JSON.stringify({ list: c.list.filter((x) => !x.owner).map(({ lastSession, handled, missedAt, lastAt, lastError, owner, ...x }) => ({ ...x, enabled: false })) }));
+    const c = read('schedules.json'); if (c?.list) add('schedules.json', JSON.stringify({ list: c.list.filter((x) => !x.owner).map(({ lastSession, handled, missedAt, lastAt, lastError, owner, seen, wait, ask, gone, ran, ...x }) => ({ ...x, enabled: false })) }));
   }
+  if (parts.includes('settings')) { const k = read('keeps.json'); if (Array.isArray(k?.list)) add('keeps.json', JSON.stringify({ list: k.list.filter((x) => !x.owner) })); } // 모아 둔 답(잠긴 개인 공간 것은 뺌)
   if (parts.includes('records')) {
     const metas = []; let sum = 0;
     const list = sessions.filter((r) => r.recordPath && fs.existsSync(r.recordPath)).map((r) => ({ r, st: fs.statSync(r.recordPath) })).sort((a, b) => b.st.mtimeMs - a.st.mtimeMs);
@@ -107,5 +108,6 @@ export function applyPack(buf, { password, root, stateDir, claudeDir, codexHome,
     out.sessions++;
   }
   const c = j('schedules.json'); out.scheduleList = Array.isArray(c?.list) ? c.list.slice(0, 20) : [];
+  const k = j('keeps.json'); out.keepList = Array.isArray(k?.list) ? k.list.filter((x) => typeof x?.text === 'string').slice(0, 1000) : [];
   return out;
 }

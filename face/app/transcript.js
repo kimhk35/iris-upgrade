@@ -11,6 +11,7 @@ function createTranscript() {
   let turn = null; // 진행 중인 차례 { el, steps, stepsList, live, answer, count, chips }
   // 보조 작업 칩(2026-09-11): subsList = 데몬이 준 이 세션의 보조 목록 · callTurn = 부모 Agent 호출 id → 그 차례의 칩 상자 · lastChips = 가장 최근 칩 상자(연결 못 한 보조가 놓일 곳)
   let subsList = [], subPick = null, subActive = null, callTurn = new Map(), lastChips = null;
+  let starHtml = null; // 답 아래 별(app/keeps.js) — 메인 대화에만
   let lastNotice = null; // 합칠 수 있는 직전 작업 알림 줄(v2.79)
   // 요청·명령·알림이 아닌 항목 = 모델이 실제로 응답했다는 신호(첫 답변 도착 판정용). 알림은 응답이 아니다(v2.79).
   const isReply = (it) => it.kind !== 'user' && it.kind !== 'command' && it.kind !== 'notice';
@@ -176,7 +177,7 @@ function createTranscript() {
     const text = cls === 'user' ? stripPasteMarks(it.text).trim() : it.text; // 요청문은 붙여넣기 표식을 걷어낸 뒤 그린다
     const att = cls === 'user' ? text.match(/\n\n\[첨부 파일\]\n([\s\S]+)$/) : null;
     const body = att ? text.slice(0, att.index) : text;
-    el.innerHTML = `<div class="bubble">${md(named(body))}${att ? `<div class="attach-block">${att[1].split('\n').filter(Boolean).map(p => /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(p) ? `<img src="${fileUrl(p.trim())}" alt="" class="attach-thumb">` : `<code>${esc(p)}</code>`).join('')}</div>` : ''}</div>${embedsFor(body)}<span class="ts">${it.policy ? '<span class="pill">도구 세트 안내 포함</span> ' : ''}${timeOf(it.t)}${copyBtnHtml()}</span>`;
+    el.innerHTML = `<div class="bubble">${md(named(body))}${att ? `<div class="attach-block">${att[1].split('\n').filter(Boolean).map(p => /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(p) ? `<img src="${fileUrl(p.trim())}" alt="" class="attach-thumb">` : `<code>${esc(p)}</code>`).join('')}</div>` : ''}</div>${embedsFor(body)}<span class="ts">${it.policy ? '<span class="pill">도구 세트 안내 포함</span> ' : ''}${timeOf(it.t)}${cls === 'assistant' && starHtml ? starHtml(it) : ''}${copyBtnHtml()}</span>`;
     return bindCopy(el, named(body)); // 요청문은 내가 쓴 글만(첨부 목록 제외), 답변은 전문
   }
   function stepNode(it) {
@@ -443,7 +444,7 @@ function createTranscript() {
   }
   /** 명단이 바뀌었거나 「원래 이름으로 보기」를 바꿨을 때 다시 그린다 */
   function redraw() { if (items.length) render(items.slice()); }
-  return { redraw, mount, render, append, reveal, clear, prime, pend, md, setBusy, setSubagents, markSub, tick };
+  return { useStar: (f) => { starHtml = f; }, redraw, mount, render, append, reveal, clear, prime, pend, md, setBusy, setSubagents, markSub, tick };
 }
 // ---- 보조 작업 칩·서랍이 함께 쓰는 표기(2026-09-11) ----
 const SUB_STATUS_KO = { running: '작업 중', done: '완료', quiet: '조용함' };
