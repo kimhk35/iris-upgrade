@@ -80,6 +80,7 @@ IRIS의 얼굴 — 클로드코드·코덱스 세션 여러 개를 한 창에 �
 <!-- 상위(루트/R07/D09) AGENTS.md 규칙 재서술 금지 -->
 
 - **고도화 5차**(P18, 2026-12-16 사용자 「다 쓰면 다 썼다고 메시지」·「이용 가능한 로컬 AI 추천, 없으면 설치도」): ① 공유 계정 내 몫 판정은 `app/sharejudge.js` 한 곳(화면·데몬 공용, 초기화 시각이 지난 값은 0). `cfg.shareStop`(기본 켬) = 다 쓰면 멈추고 「이번만 더 쓰기」만 통과 — **11-12 의 「막지 않음」을 대체**, 끄면 묻기만. 80%·다 씀을 넘는 순간 알림 한 번(`iris.share.told`) + 입력창 위 띠 `#share-band`. 모든 보내기(보내기·견주기·다른 AI 로 넘기기)는 main.js `shareGate` 를 지난다(터미널 직접 입력은 제외). ② 예약은 `ShareMeter.blocked` 면 쉬고 `lastError` 에 까닭. ③ 로컬 AI 추천·설치 = `daemon/localsetup.mjs` + `app/localsetup.js`: 모델은 CATALOG 만, 설치 파일은 정해진 호스트·https·서명(Ollama Inc.) 확인 뒤 실행, 추천 보기는 바깥 연결 0. 검사 = `npm run verify:round5`.
+- **고도화 6차**(P18, 2026-12-16 사용자 승인 시안 = `확인용\고도화-6차-시안.html`): ① 학생 명단 = `app/roster.js`(규칙, 화면·데몬 공용) + `daemon/roster.mjs`(DPAPI, 개인 공간마다). 이름표는 **[학생1001] 부터의 고정 번호·재사용 없음** — privacy.js 가 글마다 매기는 [학생1]… 과 섞지 않는다(다른 학생 이름으로 되돌아감). 되돌리기는 **보이는 글만**(`Roster.show`), 기록·AI 가 받는 글·방송은 이름표 그대로. 온전한 세 글자 이름만 체크 켬, 성 없는 이름은 묻기. ② 자동 백업 = `daemon/autobackup.mjs`(+자식 `backuprun.mjs`, 암호는 표준 입력으로만) · 설정 「백업·옮기기」. 내가 만든 것만 지우고, 명단·작업 파일·개인 공간 대화는 담지 않는다. ③ 여러 파일 = `daemon/batch.mjs` + `app/batch.js`: 파일마다 **빈 폴더에 가린 자료.txt 만** 두고 새 대화, 허락을 묻는 일은 허락하지 않음, 내 몫을 다 쓰거나 세 번 잇달아 실패하면 멈춤. 시험용 환경 변수 = `IRIS_FACE_BACKUP_PLACE`·`IRIS_FACE_BATCH_POLL`. 검사 = `npm run verify:round6`.
 
 <!-- self-improve:begin — 자기개선 플러그인이 자동으로 관리하는 구역입니다. 손으로 고치지 마세요. 규칙을 빼려면 에이전트에게 "규칙 R-001 빼"라고 말하세요. -->
 ## 자기개선 규칙 (자동 적용)

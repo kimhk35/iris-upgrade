@@ -57,6 +57,8 @@ export async function runHealth(ctx, deps = {}) {
     if (free < 2 * GB) add('disk', '저장 공간', 'bad', t, '휴지통을 비우거나 큰 파일을 옮겨 주세요. 2GB보다 적으면 AI가 파일을 못 만들 수 있어요.');
     else if (free < 5 * GB) add('disk', '저장 공간', 'warn', t, '업데이트에는 5GB쯤 여유가 있으면 좋아요.'); else add('disk', '저장 공간', 'ok', t);
   } catch { add('disk', '저장 공간', 'info', '확인하지 못했어요.'); }
+  const bk = ctx.backup?.(); // 자동 백업(P18 2026-12-16)
+  if (bk) { if (!bk.on) add('backup', '백업', 'info', '자동 백업이 꺼져 있어요.', '켜 두면 PC가 고장 나도 대화 기록을 되살릴 수 있어요.', 'move'); else if (bk.old || bk.missing || bk.lastError) add('backup', '백업', 'warn', bk.missing ? '백업할 곳이 보이지 않아요.' : bk.lastError || '한 달 넘게 백업하지 못했어요.', '설정 → 백업·옮기기에서 저장할 곳을 확인해 주세요.', 'move'); else add('backup', '백업', 'ok', '자동 백업이 켜져 있어요.'); }
   try { const f = path.join(ctx.stateDir, `.health-${process.pid}`); fs.writeFileSync(f, 'x'); fs.rmSync(f); add('write', '기록 저장', 'ok', '설정과 기록을 저장할 수 있어요.'); }
   catch { add('write', '기록 저장', 'bad', 'IRIS 폴더에 쓸 수 없어요.', '백신(랜섬웨어 보호)이 막았을 수 있어요. IRIS 폴더를 예외로 넣어 주세요.'); }
   const mem = ctx.memory?.();

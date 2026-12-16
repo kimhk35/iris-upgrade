@@ -114,14 +114,28 @@
       <div class="st-pane" data-pane="privacy" hidden>
         <div class="st-pane-h"><h2>개인정보·기록</h2></div>
         <section class="st-grp"><h3>개인정보 확인</h3>
-          <label class="st-opt"><span class="st-opt-text">보내기 전에 개인정보 확인<small>전화번호·주민번호·학번과 이름·이메일 모양이 있으면 보내기 전에 알려 주고 가릴 수 있어요. 첨부한 한글·워드·엑셀·PPT·PDF·글 파일 속도 봅니다. 이 컴퓨터 안에서만 검사합니다. 사진·스캔 속 글자와 터미널에 직접 친 글, 이름만 적힌 글은 알 수 없어요</small></span><input id="st-privacy" class="sw" type="checkbox"></label></section>
+          <label class="st-opt"><span class="st-opt-text">보내기 전에 개인정보 확인<small>전화번호·주민번호·학번과 이름·이메일 모양이 있으면 보내기 전에 알려 주고 가릴 수 있어요. 첨부한 한글·워드·엑셀·PPT·PDF·글 파일 속도 봅니다. 이 컴퓨터 안에서만 검사합니다. 사진·스캔 속 글자와 터미널에 직접 친 글은 알 수 없어요. 이름만 적힌 글은 아래 학생 명단에 있는 이름만 찾아요</small></span><input id="st-privacy" class="sw" type="checkbox"></label></section>
+        <section class="st-grp"><h3 class="st-h-row"><span>학생 명단</span><button id="ro-open" class="text-btn outline" type="button">명단 고치기</button></h3>
+          <div class="st-opt"><span class="st-opt-text"><span id="ro-state">저장된 명단이 없어요</span><small>명단에 있는 이름을 보내기 전에 찾아 [학생1001] 같은 이름표로 바꿔요. 명단은 이 컴퓨터에만 잠가 저장하고, 개인정보 확인이 켜져 있을 때 써요. AI가 폴더에서 직접 여는 파일 속 이름은 가리지 못해요</small></span><button id="ro-clear" class="text-btn danger" type="button" hidden>명단 지우기</button></div>
+          <div id="ro-edit" hidden><label class="tl-l" for="ro-names">이름을 한 줄에 하나씩</label><textarea id="ro-names" class="bt-q ro-names" rows="8" spellcheck="false" autocomplete="off"></textarea>
+            <div class="bt-row"><label class="text-btn outline bt-file">파일에서 가져오기<input type="file" id="ro-file" accept=".hwp,.hwpx,.xlsx,.xls,.csv,.txt,.docx,.pdf"></label><span class="cv-sp"></span><button id="ro-cancel" class="text-btn" type="button">취소</button><button id="ro-save" class="text-btn accent" type="button">저장</button></div></div>
+          <label class="st-opt"><span class="st-opt-text">대화에서 원래 이름으로 보기<small>내 화면에서만 바꿔 보여요. AI가 받은 글과 기록에는 이름표로 남아요</small></span><input id="st-rostershow" class="sw" type="checkbox"></label></section>
         <section class="st-grp"><h3 class="st-h-row"><span>문서 앞 판 보관</span><button id="st-docver-clear" class="text-btn outline" type="button">보관함 비우기</button></h3>
           <label class="st-opt"><span class="st-opt-text">AI가 고치기 전 문서를 보관<small>요청이나 도구에 이름이 나온 PPT·워드·한글·엑셀의 사본을 이 컴퓨터에 남겨 캔버스에서 견주고 되돌립니다. 문서마다 최근 10판, 50MB 이하, 14일 뒤 지움(모두 합쳐 500MB까지)</small></span><input id="st-docver" class="sw" type="checkbox"></label></section>
         <section class="st-grp"><h3 class="st-h-row"><span>같은 PC를 여럿이 쓸 때</span><button id="st-winacc" class="text-btn outline" type="button">윈도 계정 나누기 안내</button></h3>
           <label class="st-opt"><span class="st-opt-text">대화 기록 폴더를 내 윈도 계정만 보기<small>다른 윈도 계정으로 로그인한 사람이 기록 폴더를 열지 못하게 합니다. 내용은 그대로라 잃을 것이 없고 언제든 끌 수 있어요. 관리자 계정은 볼 수 있고, 켜 두면 다른 윈도 계정에서는 이 IRIS를 쓸 수 없습니다</small></span><input id="st-acl" class="sw" type="checkbox"></label></section>
       </div>
       <div class="st-pane" data-pane="move" hidden>
-        <div class="st-pane-h"><h2>새 PC로 옮기기</h2></div>
+        <div class="st-pane-h"><h2>백업·옮기기</h2></div>
+        <section class="st-grp"><h3 class="st-h-row"><span>자동 백업</span><button id="bk-save" class="text-btn accent" type="button">저장</button></h3>
+          <p id="bk-state" class="bt-note" role="status"></p>
+          <label class="st-opt"><span class="st-opt-text">매주 자동으로 백업<small>설정·서식·예약, 대화 기록, 폴더 지도를 암호로 잠가 저장해요. <b>한글·엑셀 같은 작업 파일</b>과 로그인 열쇠·학생 명단·개인 공간 대화는 담지 않아요. IRIS가 꺼져 있어 놓치면 다음에 켰을 때 해요</small></span><input id="bk-on" class="sw" type="checkbox"></label>
+          <div class="st-opt"><span class="st-opt-text">언제</span><span class="st-line"><select id="bk-day" class="pick bk-s" aria-label="요일"></select><input id="bk-time" class="tl-in bk-s" type="time" aria-label="시각"></span></div>
+          <div class="st-opt"><span class="st-opt-text">저장할 곳<small id="bk-kind"></small></span><select id="bk-dir" class="pick" aria-label="저장할 곳"></select></div>
+          <div class="st-opt"><span class="st-opt-text">남겨 둘 개수<small>이보다 오래된 자동 백업은 지워요. 직접 만든 묶음은 지우지 않아요</small></span><select id="bk-keep" class="pick" aria-label="남겨 둘 개수"><option value="4">최근 4개</option><option value="8">최근 8개</option></select></div>
+          <div class="st-opt"><span class="st-opt-text">백업 암호<small>잊으면 백업을 열 수 없어요. 종이에 적어 따로 보관해 주세요. 바꾼 암호는 다음 백업부터 써요</small></span><span class="st-line mg-line"><input id="bk-pw1" class="tl-in" type="password" autocomplete="new-password" aria-label="백업 암호"><input id="bk-pw2" class="tl-in" type="password" autocomplete="new-password" placeholder="한 번 더" aria-label="백업 암호 한 번 더"></span></div>
+          <div class="st-opt"><span class="st-opt-text">저장된 백업<small>되살릴 때 지금 있는 대화와 폴더는 덮지 않아요</small></span><button id="bk-now" class="text-btn outline" type="button">지금 백업하기</button></div>
+          <div id="bk-list"></div></section>
         <section class="st-grp"><h3>새 PC로 옮기기</h3>
           <div class="st-opt"><span class="st-opt-text">담을 것<small>로그인 열쇠·MCP 열쇠·개인 공간 PIN·작업 폴더의 파일은 담지 않습니다</small></span><span class="st-line mg-parts"><label><input type="checkbox" id="mg-settings" checked> 설정·서식함</label><label><input type="checkbox" id="mg-records" checked> 대화 기록</label><label><input type="checkbox" id="mg-folders" checked> 폴더 지도</label></span></div>
           <div class="st-opt"><span class="st-opt-text">묶음 만들기<small>대화에 학생 이야기가 있을 수 있어 암호로 잠급니다(8글자 이상). 암호를 잊으면 그 묶음은 열 수 없습니다</small></span><span class="st-line mg-line"><input id="mg-pw1" class="tl-in" type="password" autocomplete="new-password" placeholder="암호" aria-label="묶음 암호"><input id="mg-pw2" class="tl-in" type="password" autocomplete="new-password" placeholder="한 번 더" aria-label="묶음 암호 한 번 더"><button id="mg-make" class="text-btn outline" type="button">만들기</button></span></div>
@@ -158,7 +172,7 @@
       <button class="st-nav-i" data-pane="account"><span class="st-nav-ic" data-icon="shield"></span><span class="st-nav-t">계정<small id="st-sum-account"></small></span><span class="st-nav-b" id="st-badge-account" hidden></span></button>
       <button class="st-nav-i" data-pane="privacy"><span class="st-nav-ic" data-icon="eye"></span><span class="st-nav-t">개인정보·기록<small id="st-sum-privacy"></small></span></button>
       <span class="st-nav-cap">IRIS</span>
-      <button class="st-nav-i" data-pane="move"><span class="st-nav-ic" data-icon="box"></span><span class="st-nav-t">새 PC로 옮기기<small id="st-sum-move"></small></span></button>
+      <button class="st-nav-i" data-pane="move"><span class="st-nav-ic" data-icon="box"></span><span class="st-nav-t">백업·옮기기<small id="st-sum-move"></small></span></button>
       <button class="st-nav-i" data-pane="about"><span class="st-nav-ic" data-icon="refresh"></span><span class="st-nav-t">업데이트·정보<small id="st-sum-about"></small></span><span class="st-nav-b new" id="st-badge-about" hidden></span></button>
       <span class="st-nav-gap"></span>
       <div class="st-nav-foot">
@@ -252,6 +266,7 @@
         <select id="sel-model" class="pick" title="모델"></select>
         <select id="sel-effort" class="pick" title="사고깊이"></select>
         <button id="btn-compare" type="button" class="text-btn outline cmp-btn" title="같은 질문을 두 AI에 보내 나란히 봅니다">견주기</button>
+        <button id="btn-batch" type="button" class="text-btn outline cmp-btn" title="파일마다 같은 일을 시키고 표로 모읍니다">여러 파일</button>
         <span class="setup-spacer"></span>
         <button id="setup-apply" class="text-btn accent" hidden>이 조합으로 이어가기</button>
         <button id="setup-cancel" class="text-btn" hidden>취소</button>
@@ -318,6 +333,7 @@
 <script src="/app/profile.js"></script>
 <script src="/app/docview.js"></script>
 <script src="/app/doccompare.js"></script>
+<script src="/app/roster.js"></script>
 <script src="/app/privacy.js"></script>
 <script src="/app/templates.js"></script>
 <script src="/app/export.js"></script>
@@ -328,6 +344,8 @@
 <script src="/app/drafts.js"></script>
 <script src="/app/palette.js"></script>
 <script src="/app/compare.js"></script>
+<script src="/app/batch.js"></script>
+<script src="/app/backup.js"></script>
 <script src="/app/whatsnew.js"></script>
 <script src="/app/canvas.js"></script>
 <script src="/app/main.js"></script>

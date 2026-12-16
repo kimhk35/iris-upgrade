@@ -26,7 +26,7 @@ export function openPack(buf, pw) {
   catch { throw new Error('암호가 다르거나 묶음이 손상됐어요.'); }
 }
 // 옮길 설정(이 PC 에 묶인 값·열쇠 관련은 뺌)
-const SET_KEYS = ['theme', 'stage', 'density', 'pauseWhenDim', 'intro', 'sharePeople', 'shareStop', 'privacyCheck', 'docVersions', 'fontScale', 'math', 'permission', 'approval', 'sandbox', 'notifyDone', 'notifyOs', 'autoResume', 'tplSeen'];
+const SET_KEYS = ['theme', 'stage', 'density', 'pauseWhenDim', 'intro', 'sharePeople', 'shareStop', 'privacyCheck', 'docVersions', 'fontScale', 'math', 'permission', 'approval', 'sandbox', 'notifyDone', 'notifyOs', 'autoResume', 'tplSeen', 'rosterShow'];
 const GUIDE = /^(CLAUDE|AGENTS)\.md$/i, LEVEL = /^(〖[^〗]{1,30}〗 ?)?[RDPST]\d{2}(\.\d{2})?-.{1,80}$/;
 
 /** 폴더 지도: R/D/P/S/T 폴더 이름과 안내 파일만(깊이 5, 2000개까지) */
@@ -44,7 +44,7 @@ export function folderMap(root, { max = 2000 } = {}) {
 }
 
 /** → { file, name, count } — sessions = 볼 수 있는 세션 목록 */
-export function makePack({ root, stateDir, sessions, parts, password, outDir = path.join(os.homedir(), 'Downloads'), codexHome, now = new Date() }) {
+export function makePack({ root, stateDir, sessions, parts, password, outDir = path.join(os.homedir(), 'Downloads'), fileName = null, codexHome, now = new Date() }) {
   const bad = badPassword(password); if (bad) throw new Error(bad);
   const E = [], add = (name, data) => E.push({ name, data: Buffer.isBuffer(data) ? data : Buffer.from(data, 'utf8'), deflate: true }); const read = (f) => { try { return JSON.parse(fs.readFileSync(path.join(stateDir, f), 'utf8')); } catch { return null; } };
   const count = { sessions: 0, skipped: 0, folders: 0 };
@@ -70,7 +70,8 @@ export function makePack({ root, stateDir, sessions, parts, password, outDir = p
   add('pack.json', JSON.stringify({ schema: 1, at: now.toISOString(), parts, count }));
   fs.mkdirSync(outDir, { recursive: true }); const p2 = (n) => String(n).padStart(2, '0'); const name0 = `IRIS 옮기기 ${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`;
   let file = path.join(outDir, `${name0}.irispack`); for (let n = 2; fs.existsSync(file); n++) file = path.join(outDir, `${name0} (${n}).irispack`);
-  fs.writeFileSync(file, lockPack(zipWrite(E), password), { flag: 'wx' });
+  if (fileName) file = path.join(outDir, fileName); // 자동 백업: 정해 둔 이름
+  const part = `${file}.part`; try { fs.writeFileSync(part, lockPack(zipWrite(E), password)); if (fs.existsSync(file)) throw new Error('같은 이름의 묶음이 이미 있어요.'); fs.renameSync(part, file); } catch (e) { try { fs.rmSync(part, { force: true }); } catch {} throw e; } // 쓰다 끊긴 반쪽 묶음을 남기지 않는다
   return { file, name: path.basename(file), count };
 }
 function relIn(root, p) { const r = path.relative(root, p || ''); return r && !r.startsWith('..') && !path.isAbsolute(r) ? r.replace(/\\/g, '/') : r === '' ? '.' : null; }

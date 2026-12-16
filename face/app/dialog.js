@@ -38,7 +38,7 @@ window.Dialog = (() => {
       const onKey = (e) => {
         if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); const a = document.activeElement; done(confirm && a === cancel ? false : extraLabel && a === extra ? 'extra' : true); }
         else if (e.key === 'Escape') { closedAt = Date.now(); e.preventDefault(); e.stopPropagation(); done(!confirm ? true : false); }
-        else if (e.key === 'Tab') { e.preventDefault(); const bs = [...$('#dlg-msg').querySelectorAll('input[type=radio]'), cancel, extra, ok].filter((b) => !b.hidden), k = bs.indexOf(document.activeElement); bs[(k + (e.shiftKey ? -1 : 1) + bs.length) % bs.length].focus(); }
+        else if (e.key === 'Tab') { e.preventDefault(); const bs = [...$('#dlg-msg').querySelectorAll('input[type=radio], input[type=checkbox]'), cancel, extra, ok].filter((b) => !b.hidden), k = bs.indexOf(document.activeElement); bs[(k + (e.shiftKey ? -1 : 1) + bs.length) % bs.length].focus(); }
       };
       document.addEventListener('keydown', onKey, true);
       ok.onclick = () => done(true); extra.onclick = () => done('extra'); cancel.onclick = () => done(false);

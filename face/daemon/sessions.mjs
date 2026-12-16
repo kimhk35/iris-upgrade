@@ -167,7 +167,7 @@ export class SessionManager {
   buffer(id) { return this.live.get(id)?.buffer || ''; }
 
   /** 새 세션: 폴더 + 에이전트·모델·사고깊이(사용자가 고른 그대로) + 첫 요청문(선택) */
-  create({ cwd, agent, model, expectModel, effort, readOnly, permission, approval, sandbox, mode, prompt, cols = 120, rows = 36 }) {
+  create({ cwd, agent, model, expectModel, effort, readOnly, permission, approval, sandbox, mode, prompt, title = '', cols = 120, rows = 36 }) {
     if (!cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error(`folder not found: ${cwd}`);
     const sel = normalize({ agent, model, effort, readOnly, permission, approval, sandbox, mode });
     assertExpected(sel, expectModel);
@@ -184,7 +184,7 @@ export class SessionManager {
       title: '', titleSource: '', titlePending: true,
     };
     this.sessions.set(id, rec);
-    this.nameSession(id, prompt);
+    if (title) Object.assign(rec, { title, titleSource: 'user', titlePending: false }); else this.nameSession(id, prompt); // 이름을 정해 연 대화(여러 파일 맡기기)는 이름 짓는 AI 를 부르지 않는다
     // Face 안내문을 첫 요청 앞에 붙인다(새 세션에만; 이어가기는 맥락에 이미 있음)
     this.wire(id, rec, proc, cols, rows, sel.agent === 'local' ? (prompt || '').trim() : withFaceNote(prompt)); // 안내문은 파일을 다루는 AI 용
     this.watchRecord(id, rec, sel.agent);
