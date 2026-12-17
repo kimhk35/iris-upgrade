@@ -874,6 +874,8 @@ const server = http.createServer(async (req, res) => {
       log(`pin ${rec.id} ${rec.pinned ? 'on' : 'off'}`);
       return json(res, 200, { ok: true, pinned: !!rec.pinned });
     }
+    const mcard = p.match(/^\/api\/sessions\/([a-z0-9]+)\/(note|later)$/); // 메모 · 나중에 다시 보기(P18 13차)
+    if (mcard && req.method === 'POST') { const b = await readBody(req); const rec = mcard[2] === 'note' ? sm.setNote(mcard[1], b.text) : sm.setLater(mcard[1], b.at); return rec ? json(res, 200, { ok: true }) : json(res, 404, { error: 'no session' }); }
     const mcol = p.match(/^\/api\/sessions\/([a-z0-9]+)\/color$/); // 대화 색(P18 11차) — 검사는 고정과 같은 공통 줄
     if (mcol && req.method === 'POST') { const b = await readBody(req); const rec = sm.setColor(mcol[1], b.color); return rec ? json(res, 200, { ok: true, color: rec.color || '' }) : json(res, 404, { error: 'no session' }); }
     const m = p.match(/^\/api\/sessions\/([a-z0-9]+)(?:\/(input|resize|buffer|forget|transcript|send|switch|resume))?$/);

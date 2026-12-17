@@ -7,6 +7,8 @@ const { contextBridge, ipcRenderer, webFrame } = require('electron');
 contextBridge.exposeInMainWorld('irisHost', {
   zoom: (f) => { try { webFrame.setZoomFactor(Math.max(0.8, Math.min(1.6, Number(f) || 1))); return true; } catch { return false; } }, // 글자 크기(P18 2026-11-24)
   mini: (on) => ipcRenderer.invoke('iris:mini', !!on), onMini: (cb) => { ipcRenderer.on('iris:mini-now', (_e, on) => { try { cb(on); } catch {} }); }, // 작은 창(P18 2026-12-17)
+  // 어디서나 부르기 · 화면 일부 찍기(P18 13차, electron/pop.cjs)
+  quickSet: (o) => ipcRenderer.invoke('iris:quick-set', o), quickOpen: () => ipcRenderer.invoke('iris:quick-open'), shot: () => ipcRenderer.invoke('iris:shot-take'), onQuickAsk: (cb) => { ipcRenderer.on('iris:quick-ask', (_e, t) => { try { cb(String(t)); } catch {} }); },
   refocus: () => ipcRenderer.invoke('iris:refocus'),
   onEscape: (cb) => { ipcRenderer.on('iris:escape', () => { try { cb(); } catch {} }); },
   onAbout: (cb) => { ipcRenderer.on('iris:about', () => { try { cb(); } catch {} }); }, // 트레이 메뉴 "IRIS-Face 정보…" → 페이지의 정보 대화상자(2026-09-10 각인)

@@ -1,0 +1,14 @@
+<!doctype html>
+<!-- IRIS-Face · © 2026 Sejun Ham (함세준) · MIT · https://feynman520.github.io/card/#home -->
+<html lang="ko"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><title>IRIS에게 묻기</title>
+<style>
+:root { --surface: #171b24; --base: #0f1218; --ink: #e8ebf2; --ink-2: #b4bccb; --line-2: #3a4252; --iris: #7aa2f7; }
+* { box-sizing: border-box; } html, body { height: 100%; margin: 0; } body { display: grid; align-content: center; gap: 9px; padding: 14px 18px; font: 14px/1.5 "Malgun Gothic", system-ui, sans-serif; color: var(--ink); background: var(--surface); border: 1px solid var(--line-2); overflow: hidden; }
+label { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; -webkit-app-region: drag; } small { font-weight: 400; font-size: 12.5px; color: var(--ink-2); }
+input { width: 100%; padding: 11px 14px; font: 16px "Malgun Gothic", system-ui, sans-serif; color: var(--ink); background: var(--base); border: 1px solid var(--line-2); border-radius: 10px; outline: none; } input:focus { border-color: var(--iris); } input::placeholder { color: var(--ink-2); }
+</style></head><body><label for="q">IRIS에게 묻기<small>Enter 보내기 · Esc 닫기</small></label><input id="q" autocomplete="off" spellcheck="false" placeholder="무엇이 궁금하세요?"><script>
+const q = document.querySelector('#q');
+irisPop.onQuick((css) => { for (const k in css) if (css[k]) document.documentElement.style.setProperty('--' + k, css[k]); q.focus(); q.select(); });
+addEventListener('focus', () => q.focus());
+addEventListener('keydown', (e) => { if (e.isComposing) return; if (e.key === 'Escape') irisPop.hide(); else if (e.key === 'Enter' && q.value.trim()) { irisPop.send(q.value); q.value = ''; } });
+</script></body></html>

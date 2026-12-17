@@ -5,7 +5,7 @@ window.Keys = (() => {
   const ALL = [
     ['대화', [['보내기', 'Enter'], ['줄 바꾸기', 'Shift+Enter'], ['하던 일 멈추기', 'Esc'], ['보낸 요청 다시 불러오기', '↑ ↓'], ['확인 카드에 답하기', '1~9 Y N'], ['이 대화에서 찾기', 'Ctrl+F'], ['목소리로 쓰기', 'Ctrl+M'], ['입력창 크게', 'Ctrl+Shift+E'], ['그림·파일 붙이기', 'Ctrl+V']]],
     ['찾기와 이동', [['새 대화', 'Ctrl+N'], ['폴더 고르기', 'Ctrl+O'], ['빠른 찾기', 'Ctrl+K'], ['지난 대화 검색', 'Ctrl+Shift+F'], ['몇 번째 대화로', 'Ctrl+1~9'], ['이름 바꾸기', 'F2'], ['보던 대화 지우기', 'Delete']]],
-    ['화면', [['작업목록 접기와 펴기', 'Ctrl+B'], ['대화와 터미널 바꾸기', 'Ctrl+T'], ['캔버스', 'Ctrl+Shift+K'], ['대시보드', 'Ctrl+D', 'dash'], ['설정', 'Ctrl+,'], ['글자 크게와 작게', 'Ctrl+＋ －'], ['창 내려놓기', 'Ctrl+W', 'host'], ['단축키 보기', 'Ctrl+/']]],
+    ['화면', [['작업목록 접기와 펴기', 'Ctrl+B'], ['대화와 터미널 바꾸기', 'Ctrl+T'], ['캔버스', 'Ctrl+Shift+K'], ['대시보드', 'Ctrl+D', 'dash'], ['설정', 'Ctrl+,'], ['글자 크게와 작게', 'Ctrl+＋ －'], ['창 내려놓기', 'Ctrl+W', 'host'], ['어디서나 IRIS 부르기', 'Ctrl+Alt+Space', 'host'], ['단축키 보기', 'Ctrl+/']]],
   ];
   let opts = {}, box = null, prev = null;
   const isOpen = () => !!box && !box.hidden;

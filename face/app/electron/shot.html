@@ -1,0 +1,16 @@
+<!doctype html>
+<!-- IRIS-Face · © 2026 Sejun Ham (함세준) · MIT · https://feynman520.github.io/card/#home -->
+<html lang="ko"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><title>IRIS 화면 찍기</title>
+<style>
+html, body { height: 100%; margin: 0; overflow: hidden; background: #000; cursor: crosshair; user-select: none; } img { position: fixed; inset: 0; width: 100vw; height: 100vh; -webkit-user-drag: none; }
+#d { position: fixed; inset: 0; background: rgba(0,0,0,.38); } #s { position: fixed; border: 2px solid #7aa2f7; box-shadow: 0 0 0 9999px rgba(0,0,0,.38); } #d[hidden], #s[hidden] { display: none; }
+p { position: fixed; top: 26px; left: 50%; transform: translateX(-50%); margin: 0; padding: 10px 20px; font: 600 15px "Malgun Gothic", system-ui, sans-serif; color: #fff; background: #171b24; border: 1px solid #4a5468; border-radius: 999px; white-space: nowrap; pointer-events: none; }
+</style></head><body><img alt=""><div id="d"></div><div id="s" hidden></div><p>물어볼 곳을 끌어서 고르세요 · Esc 그만두기</p><script>
+const $ = (s) => document.querySelector(s), S = $('#s'); let a = null, over = false;
+const box = (e) => ({ x: Math.min(a.x, e.clientX), y: Math.min(a.y, e.clientY), w: Math.abs(a.x - e.clientX), h: Math.abs(a.y - e.clientY) }), end = (r) => { if (!over) { over = true; irisPop.done(r); } };
+irisPop.onShot((u) => { $('img').src = u; });
+addEventListener('pointerdown', (e) => { if (e.button) return end(null); a = { x: e.clientX, y: e.clientY }; document.body.setPointerCapture(e.pointerId); $('p').hidden = true; });
+addEventListener('pointermove', (e) => { if (!a) return; const r = box(e); Object.assign(S.style, { left: r.x - 2 + 'px', top: r.y - 2 + 'px', width: r.w + 'px', height: r.h + 'px' }); S.hidden = false; $('#d').hidden = true; });
+addEventListener('pointerup', (e) => { if (!a) return; const r = box(e); r.x = Math.max(0, r.x); r.y = Math.max(0, r.y); r.w = Math.min(r.w, innerWidth - r.x); r.h = Math.min(r.h, innerHeight - r.y); a = null; end({ ...r, vw: innerWidth, vh: innerHeight }); });
+addEventListener('contextmenu', (e) => e.preventDefault()); addEventListener('keydown', (e) => { if (e.key === 'Escape') end(null); });
+</script></body></html>

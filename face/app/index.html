@@ -72,6 +72,9 @@
       </div>
       <div class="st-pane" data-pane="session" hidden>
         <div class="st-pane-h"><h2>세션 기본값</h2></div>
+        <section class="st-grp" id="st-quick-sec" hidden><h3>어디서나 IRIS 부르기</h3>
+          <label class="st-opt"><span class="st-opt-text">Ctrl+Alt+Space 로 부르기<small id="st-quick-now" aria-live="polite"></small></span><input id="st-quick" class="sw" type="checkbox"></label>
+          <div class="st-opt child"><span class="st-opt-text">작은 질문 칸<small>적고 Enter를 누르면 새 대화가 열려요</small></span><button id="st-quick-try" class="text-btn outline" type="button">열어 보기</button></div></section>
         <section class="st-grp"><h3><span class="chip claude">Claude</span></h3>
           <div class="st-opt"><span class="st-opt-text">권한 모드<small>도구를 쓰기 전에 물을지</small></span><select id="st-perm" class="pick"></select></div></section>
         <section class="st-grp"><h3><span class="chip codex">Codex</span></h3>
@@ -224,11 +227,15 @@
         <span class="mnu"><button id="btn-more" type="button" class="icon-btn" data-mnu aria-haspopup="menu" aria-expanded="false" title="더 보기" aria-label="더 보기">⋯</button>
           <div class="mnu-pop" role="menu" hidden>
         <button id="btn-find" class="mnu-i" role="menuitem" title="대화 안에서 찾기 (Ctrl+F)"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/></svg><span>대화 안에서 찾기</span></button>
+        <button id="btn-memo" type="button" class="mnu-i" role="menuitem" title="나만 보는 쪽지를 붙여요"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4.5h14v10l-5 5H5z"/><path d="M14 19.5v-5h5M8.5 9h7M8.5 12.5h4"/></svg><span>메모</span></button>
+        <button id="btn-later" type="button" class="mnu-i" role="menuitem" title="정한 때에 다시 알려 줘요"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7.5"/><path d="M12 7.5V12l3 2"/></svg><span>나중에 다시 보기</span></button>
         <button id="btn-export" class="mnu-i" role="menuitem" title="대화 내보내기" aria-label="대화 내보내기"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10m0 0-3.5-3.5M12 14l3.5-3.5M5 16v3.5h14V16"/></svg><span>대화 내보내기</span></button>
         <button id="btn-copy-resume" class="mnu-i" role="menuitem" title="다른 터미널에서 이어가는 명령 복사"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></svg><span>터미널에서 잇는 명령 복사</span></button>
           </div></span>
         <button id="btn-close" class="icon-btn danger" title="이 세션 종료(PID 기준)">✕</button>
       </div>
+      <!-- 13차: 나만 보는 메모(app/memo.js) -->
+      <div id="memo" class="memo" hidden><textarea id="memo-t" rows="1" maxlength="2000" aria-label="메모" placeholder="나만 보는 메모"></textarea><span id="memo-s" role="status">AI에게 보내지 않아요</span><button id="memo-x" type="button" class="icon-btn small" title="메모 접기" aria-label="메모 접기">✕</button></div>
       <div id="chat-wrap">
         <div id="setup-bar" hidden><div class="sb-head"><span id="sb-title">IRIS 세팅</span><span id="sb-count"></span></div><div class="sb-track"><div class="sb-fill" id="sb-fill"></div></div><div class="sb-steps" id="sb-steps"></div><div class="sb-now" id="sb-now"></div></div>
         <div id="chat"></div>
@@ -263,6 +270,8 @@
       <div id="iv-hint" class="iv-hint" hidden><span>아직 내 작업 폴더가 없어요. AI 가 몇 가지 물어보고 역할 → 영역 → 프로젝트 폴더를 만들어 드려요.</span><button type="button" class="text-btn outline" data-iv="go">인터뷰로 만들기</button><button type="button" class="iv-x" data-iv="x" aria-label="안내 닫기" data-tip="닫으면 다시 뜨지 않아요. 나중에 ⚙ 설정 → 업데이트·정보 → 「인터뷰로 폴더 만들기」로 할 수 있어요.">×</button></div>
       <!-- P18(2026-12-16 5차): 공유 계정 내 몫이 얼마 안 남았거나 다 썼을 때 — main.js LocalUse.band -->
       <div id="share-band" class="share-band" role="status" hidden></div>
+      <!-- 13차: 다음 질문 줄(app/queue.js) -->
+      <div id="queue" class="queue" role="region" aria-label="다음 질문" hidden></div>
       <div id="setup" class="setup">
         <button id="btn-folder" class="folder-btn" title="폴더 고르기 (Ctrl+O)">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2a1.5 1.5 0 0 1 1.06.44L11 6.7h8.5A1.5 1.5 0 0 1 21 8.2v9.3a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
@@ -296,6 +305,7 @@
               <div class="mnu-pop" role="menu" hidden>
                 <button id="btn-file" class="mnu-i" role="menuitem" title="파일 첨부"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="m16.5 7.5-7.8 7.8a2.2 2.2 0 0 0 3.1 3.1l8-8a4 4 0 0 0-5.7-5.7l-8.3 8.3a5.8 5.8 0 0 0 8.2 8.2l6.3-6.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>파일 첨부</span></button>
                 <button id="btn-photo" class="mnu-i" role="menuitem" title="사진 첨부"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m5 17 4.5-5 3.5 4 2.5-3L19 17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="15.5" cy="9.5" r="1.3" fill="currentColor"/></svg><span>사진 첨부</span></button>
+                <button id="btn-shot" type="button" class="mnu-i" role="menuitem" hidden title="화면에서 끌어 고른 곳을 그림으로 붙여요"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><rect x="8" y="8.5" width="8" height="7" rx="1"/></svg><span>화면 일부 찍기</span></button>
                 <button id="btn-cam" class="mnu-i" role="menuitem" title="카메라로 찍어 첨부"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7H8l1.2-2h5.6L16 7h2.5A1.5 1.5 0 0 1 20 8.5v9A1.5 1.5 0 0 1 18.5 19h-13A1.5 1.5 0 0 1 4 17.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.2" fill="none" stroke="currentColor" stroke-width="1.7"/></svg><span>카메라로 찍기</span></button>
               </div></span>
             <input id="file-in" type="file" accept="image/*" multiple hidden>
@@ -363,6 +373,10 @@
 <script src="/app/chime.js"></script>
 <script src="/app/keys.js"></script>
 <script src="/app/mini.js"></script>
+<script src="/app/queue.js"></script>
+<script src="/app/follow.js"></script>
+<script src="/app/memo.js"></script>
+<script src="/app/quick.js"></script>
 <script src="/app/drafts.js"></script>
 <script src="/app/palette.js"></script>
 <script src="/app/compare.js"></script>

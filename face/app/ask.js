@@ -50,5 +50,5 @@ window.Ask = (() => {
     $('#btn-big').onclick = () => setBig(!big);
     document.addEventListener('keydown', (e) => { if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === 'KeyE' && opts.can()) { e.preventDefault(); setBig(!big); } });
   }
-  return { init, close, again, setBig, isBig: () => big, height };
+  return { init, close, again, put, setBig, isBig: () => big, height };
 })();

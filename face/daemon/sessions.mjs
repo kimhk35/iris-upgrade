@@ -484,6 +484,17 @@ export class SessionManager {
     if (COLORS.includes(color)) rec.color = color; else delete rec.color;
     this.save(); this.hooks.onList?.(); return rec;
   }
+  /** 나만 보는 메모 · 다시 볼 때(P18 13차): 카드에만 남고 CLI 로 보내지 않는다 */
+  setNote(id, text) {
+    const rec = this.sessions.get(id); if (!rec) return null; const t = String(text ?? '').slice(0, 2000);
+    if (t.trim()) rec.note = t; else delete rec.note;
+    this.save(); this.hooks.onList?.(); return rec;
+  }
+  setLater(id, at) {
+    const rec = this.sessions.get(id); if (!rec) return null; const t = Math.round(Number(at));
+    if (t > 0 && t < Date.now() + 366 * 864e5) rec.later = t; else delete rec.later;
+    this.save(); this.hooks.onList?.(); return rec;
+  }
   forget(id) {
     const rec = this.sessions.get(id); if (!rec) return null;
     if (this.live.has(id) || pidAlive(rec.pid)) throw new Error('session still alive; use close');
