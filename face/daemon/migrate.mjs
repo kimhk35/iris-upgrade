@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { zipRead, zipWrite } from './zip.mjs';
-import { claudeProjectSlug } from './agents.mjs';
+import { claudeProjectSlug, COLORS } from './agents.mjs';
 
 const MAGIC = Buffer.from('IRISPK1');
 const MAX_RECORDS = 300 * 1024 * 1024; // 대화 기록 합계(넘으면 오래된 것부터 빠짐)
@@ -61,7 +61,7 @@ export function makePack({ root, stateDir, sessions, parts, password, outDir = p
       if (sum + st.size > MAX_RECORDS || !r.sessionId || !/^[A-Za-z0-9-]{8,64}$/.test(r.sessionId)) { count.skipped++; continue; }
       sum += st.size; const rel = r.agent === 'codex' && codexHome ? path.relative(codexHome, r.recordPath).replace(/\\/g, '/') : '';
       add(`records/${r.agent}-${r.sessionId}.jsonl`, fs.readFileSync(r.recordPath));
-      metas.push({ agent: r.agent, sessionId: r.sessionId, model: r.model, modelLabel: r.modelLabel, modelActual: r.modelActual, effort: r.effort, permission: r.permission, approval: r.approval, sandbox: r.sandbox, mode: r.mode, title: r.title, titleSource: r.titleSource === 'user' ? 'user' : 'ai', startedAt: r.startedAt, pinned: !!r.pinned, cwdRel: relIn(root, r.cwd), cwdName: path.basename(r.cwd || ''), ...(rel && /^sessions\/[\w/.-]+\.jsonl$/.test(rel) ? { rel } : {}) });
+      metas.push({ agent: r.agent, sessionId: r.sessionId, model: r.model, modelLabel: r.modelLabel, modelActual: r.modelActual, effort: r.effort, permission: r.permission, approval: r.approval, sandbox: r.sandbox, mode: r.mode, title: r.title, titleSource: r.titleSource === 'user' ? 'user' : 'ai', startedAt: r.startedAt, pinned: !!r.pinned, color: r.color, cwdRel: relIn(root, r.cwd), cwdName: path.basename(r.cwd || ''), ...(rel && /^sessions\/[\w/.-]+\.jsonl$/.test(rel) ? { rel } : {}) });
       count.sessions++;
     }
     add('sessions.json', JSON.stringify(metas));
@@ -102,7 +102,7 @@ export function applyPack(buf, { password, root, stateDir, claudeDir, codexHome,
     else if (m.agent === 'codex' && typeof m.rel === 'string' && safeRel(m.rel) && /^sessions\//.test(m.rel)) file = path.join(codexHome, ...m.rel.split('/'));
     else file = path.join(stateDir, m.agent === 'local' ? 'local-chats' : 'moved-records', `${m.agent === 'local' ? '' : `${m.agent}-`}${m.sessionId}.jsonl`);
     const str = (v, n = 80) => (typeof v === 'string' ? v.slice(0, n) : '');
-    const rec = { cwd, agent: m.agent, model: str(m.model), modelLabel: str(m.modelLabel), modelActual: str(m.modelActual) || null, effort: str(m.effort, 12), permission: str(m.permission, 24), approval: str(m.approval, 24), sandbox: str(m.sandbox, 24), ...(m.agent === 'gemini' ? { mode: str(m.mode, 16) } : {}), sessionId: m.sessionId, recordPath: file, title: str(m.title, 60), titleSource: m.titleSource === 'user' ? 'user' : 'ai', startedAt: str(m.startedAt, 30) || new Date().toISOString(), pinned: !!m.pinned, moved: true };
+    const rec = { cwd, agent: m.agent, model: str(m.model), modelLabel: str(m.modelLabel), modelActual: str(m.modelActual) || null, effort: str(m.effort, 12), permission: str(m.permission, 24), approval: str(m.approval, 24), sandbox: str(m.sandbox, 24), ...(m.agent === 'gemini' ? { mode: str(m.mode, 16) } : {}), sessionId: m.sessionId, recordPath: file, title: str(m.title, 60), titleSource: m.titleSource === 'user' ? 'user' : 'ai', startedAt: str(m.startedAt, 30) || new Date().toISOString(), pinned: !!m.pinned, ...(COLORS.includes(m.color) ? { color: m.color } : {}), moved: true };
     if (!addSession(rec)) { out.sessionsHad++; continue; }
     if (!fs.existsSync(file)) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, data, { flag: 'wx' }); }
     out.sessions++;

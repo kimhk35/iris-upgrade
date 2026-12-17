@@ -216,3 +216,5 @@ export function buildCommand(sel, cwd, { resumeId } = {}) {
   const args = resumeId ? [...base, 'resume', resumeId] : base;
   return { file: 'cmd.exe', args: ['/c', ...args], sessionId: resumeId, resumeCmd: resumeId ? `codex resume ${resumeId}` : '', cmdline: args.join(' ') };
 }
+/** 대화 색 이름(P18 11차) — 값과 한국어 이름은 app/tint.js, 이름은 서로 같아야 한다(verify:round11) */
+export const COLORS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple'];

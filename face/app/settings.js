@@ -8,7 +8,7 @@ window.Settings = (() => {
   const BRAND = { name: 'IRIS', mark: 'cube', font: 'segoe-script', markSpeed: 2 }; // 고정 정체성 — 설정에서 바꿀 수 없다
   // 권한 기본값(2026-09-14 사용자 결정): 새 설치는 처음부터 최대 권한 — Claude 「전부 허용」, Codex 「묻지 않음」+「전체 접근」. 저장된 설정이 있으면 그 값이 우선.
   // intro = 켤 때마다 시작 인트로(P18, 2026-11-10 사용자 결정) · math = 수학 무대 값(속도·수식 표시·무대별 모양 값 — 표는 stars.js IRIS_MATH)
-  const DEF = { theme: 'indigo', stage: 'sphere', density: 1, pauseWhenDim: true, intro: true, sharePeople: 1, shareStop: true, privacyCheck: true, docVersions: true, fontScale: 100, railGroup: '', math: { speed: 1, formula: true, params: {} }, permission: 'bypassPermissions', approval: 'never', sandbox: 'danger-full-access', notifyDone: true, notifyOs: true, quietOn: false, quietFrom: '22:00', quietTo: '07:00', quietAsk: false, dayNight: false, dayFrom: '07:00', nightFrom: '19:00', dayTheme: 'paper', nightTheme: 'indigo' }; // pauseWhenDim 기본 켬(2026-09-12 발열 사건): 저장된 설정이 있으면 그 값이 우선
+  const DEF = { theme: 'indigo', stage: 'sphere', density: 1, pauseWhenDim: true, intro: true, sharePeople: 1, shareStop: true, privacyCheck: true, docVersions: true, fontScale: 100, railGroup: '', math: { speed: 1, formula: true, params: {} }, permission: 'bypassPermissions', approval: 'never', sandbox: 'danger-full-access', notifyDone: true, notifyOs: true, quietOn: false, quietFrom: '22:00', quietTo: '07:00', quietAsk: false, dayNight: false, dayFrom: '07:00', nightFrom: '19:00', dayTheme: 'paper', nightTheme: 'indigo', readWidth: '', readLine: '' }; // pauseWhenDim 기본 켬(2026-09-12 발열 사건): 저장된 설정이 있으면 그 값이 우선
   let cfg = { ...DEF }, health = null, open = false, themeKeys = new Set(), agents = null, previews = [], opts = {};
   const destroyPreviews = () => { for (const p of previews) { try { p.destroy(); } catch {} } previews = []; };
 
@@ -89,7 +89,9 @@ window.Settings = (() => {
     el.innerHTML = chips + note;
   }
   document.addEventListener('iris:stage', (e) => { if (open) renderStage(e.detail); });
-  function applyAll() { applyZoom(); applyTheme(); applyMark(); applyFont(); applyName(); applyStage(); }
+  // 읽기 편하게(P18 11차 5번): '' = 보통(값 없음 = style.css 의 원래 모양)
+  function applyRead() { const d = document.documentElement.dataset; d.readWidth = cfg.readWidth || ''; d.readLine = cfg.readLine || ''; for (const [id, v] of [['#st-read-w', cfg.readWidth], ['#st-read-l', cfg.readLine]]) $(id).value = ['narrow', 'wide'].includes(v) ? v : ''; }
+  function applyAll() { applyZoom(); applyRead(); applyTheme(); applyMark(); applyFont(); applyName(); applyStage(); }
 
   // ---- 배터리 = 현재 우선(왕관) 계정의 **남은 주간 잔량**(100 − 사용률) ----
   const left = (v) => v == null ? null : Math.max(0, Math.min(100, Math.round((1 - v) * 100)));
@@ -594,6 +596,7 @@ window.Settings = (() => {
     $('#st-notify-os').addEventListener('change', (e) => { if (e.target.checked) Notify.requestOs(); pick({ notifyOs: e.target.checked }); });
     $('#st-daynight').addEventListener('change', (e) => pick({ dayNight: e.target.checked }));
     for (const [id, k] of [['#st-day-from', 'dayFrom'], ['#st-night-from', 'nightFrom'], ['#st-day-theme', 'dayTheme'], ['#st-night-theme', 'nightTheme']]) { $(id).addEventListener('change', (e) => { if (e.target.value) pick({ [k]: e.target.value }); }); $(id).addEventListener('blur', renderDayNight); }
+    for (const [id, k] of [['#st-read-w', 'readWidth'], ['#st-read-l', 'readLine']]) $(id).addEventListener('change', (e) => pick({ [k]: e.target.value }));
     setInterval(themeTick, 20000);
     $('#st-quiet').addEventListener('change', (e) => { pick({ quietOn: e.target.checked }); Notify.release(); });
     $('#st-quiet-ask').addEventListener('change', (e) => pick({ quietAsk: e.target.checked }));

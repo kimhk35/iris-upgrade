@@ -870,6 +870,8 @@ const server = http.createServer(async (req, res) => {
       log(`pin ${rec.id} ${rec.pinned ? 'on' : 'off'}`);
       return json(res, 200, { ok: true, pinned: !!rec.pinned });
     }
+    const mcol = p.match(/^\/api\/sessions\/([a-z0-9]+)\/color$/); // 대화 색(P18 11차) — 검사는 고정과 같은 공통 줄
+    if (mcol && req.method === 'POST') { const b = await readBody(req); const rec = sm.setColor(mcol[1], b.color); return rec ? json(res, 200, { ok: true, color: rec.color || '' }) : json(res, 404, { error: 'no session' }); }
     const m = p.match(/^\/api\/sessions\/([a-z0-9]+)(?:\/(input|resize|buffer|forget|transcript|send|switch|resume))?$/);
     if (m) {
       const [, id, action] = m;

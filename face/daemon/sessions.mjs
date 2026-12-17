@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { buildCommand, normalize, CODEX_HOME, CLAUDE_CONFIG_DIR, AGY_HOME, assertExpected, modelForResume, keepResumeModel } from './agents.mjs';
+import { buildCommand, normalize, CODEX_HOME, CLAUDE_CONFIG_DIR, AGY_HOME, assertExpected, modelForResume, keepResumeModel, COLORS } from './agents.mjs';
 import { preTrust } from './trust.mjs';
 import { withFaceNote } from './facenote.mjs';
 import { titleFromPrompt, clipTitle } from './title.mjs';
@@ -476,6 +476,12 @@ export class SessionManager {
   setPinned(id, pinned) {
     const rec = this.sessions.get(id); if (!rec) return null;
     if (pinned) rec.pinned = true; else delete rec.pinned;
+    this.save(); this.hooks.onList?.(); return rec;
+  }
+  /** 대화 색(P18 11차): 이름만 둔다(값은 app/tint.js). 모르는 이름·빈 값 = 색 없음 */
+  setColor(id, color) {
+    const rec = this.sessions.get(id); if (!rec) return null;
+    if (COLORS.includes(color)) rec.color = color; else delete rec.color;
     this.save(); this.hooks.onList?.(); return rec;
   }
   forget(id) {

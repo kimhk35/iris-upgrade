@@ -15,6 +15,7 @@ function createTranscript() {
   const answers = () => root.querySelectorAll('.msg.assistant').length;
   const tellTail = () => { if (followBottom) fresh = 0; tail?.({ low: followBottom, fresh, gap: root.scrollHeight - root.scrollTop - root.clientHeight }); };
   const toBottom = () => { if (!root) return; root.scrollTop = root.scrollHeight; followBottom = true; tellTail(); };
+  let onAgain = null; // 질문 고쳐 다시 묻기(app/ask.js, P18 11차) — 메인 대화에만
   let starHtml = null; // 답 아래 별(app/keeps.js) — 메인 대화에만
   let lastNotice = null; // 합칠 수 있는 직전 작업 알림 줄(v2.79)
   // 요청·명령·알림이 아닌 항목 = 모델이 실제로 응답했다는 신호(첫 답변 도착 판정용). 알림은 응답이 아니다(v2.79).
@@ -199,7 +200,8 @@ function createTranscript() {
     const text = cls === 'user' ? stripPasteMarks(it.text).trim() : it.text; // 요청문은 붙여넣기 표식을 걷어낸 뒤 그린다
     const att = cls === 'user' ? text.match(/\n\n\[첨부 파일\]\n([\s\S]+)$/) : null;
     const body = att ? text.slice(0, att.index) : text;
-    el.innerHTML = `<div class="bubble">${md(body)}${att ? `<div class="attach-block">${att[1].split('\n').filter(Boolean).map(p => /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(p) ? `<img src="${fileUrl(p.trim())}" alt="" class="attach-thumb">` : `<code>${esc(p)}</code>`).join('')}</div>` : ''}</div>${embedsFor(body)}<span class="ts">${it.policy ? '<span class="pill">도구 세트 안내 포함</span> ' : ''}${timeOf(it.t)}${cls === 'assistant' && starHtml ? starHtml(it) : ''}${copyBtnHtml()}</span>`;
+    el.innerHTML = `<div class="bubble">${md(body)}${att ? `<div class="attach-block">${att[1].split('\n').filter(Boolean).map(p => /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(p) ? `<img src="${fileUrl(p.trim())}" alt="" class="attach-thumb">` : `<code>${esc(p)}</code>`).join('')}</div>` : ''}</div>${embedsFor(body)}<span class="ts">${it.policy ? '<span class="pill">도구 세트 안내 포함</span> ' : ''}${timeOf(it.t)}${cls === 'assistant' && starHtml ? starHtml(it) : ''}${cls === 'user' && onAgain && body !== '[이미지]' ? `<button type="button" class="copy-btn" data-again title="고쳐서 다시 묻기" aria-label="고쳐서 다시 묻기">${window.Icons.svg('pencil', 14)}</button>` : ''}${copyBtnHtml()}</span>`;
+    if (cls === 'user') el._again = { text: body, files: att ? att[1].split('\n').map((p) => p.trim()).filter(Boolean) : [] };
     blocks(el); return bindCopy(el, body); // 요청문은 내가 쓴 글만(첨부 목록 제외), 답변은 전문
   }
   function stepNode(it) {
@@ -353,6 +355,7 @@ function createTranscript() {
     probeAll(root);
     root.addEventListener('click', (e) => {
       const bk = e.target.closest('[data-blk]'); if (bk) { copyBlock(bk); return; }
+      const ag = e.target.closest('[data-again]'); if (ag) { const q = ag.closest('.msg')._again; onAgain?.(q.text, q.files); return; }
       const c = e.target.closest('[data-copy]'); if (c) { copyText(c); return; }
       const rp = e.target.closest('[data-reprobe]'); if (rp) { const f = rp.closest('figure'); if (f) { f.dataset.probe = f.querySelector('code')?.textContent || ''; probeUrl(f); } return; }
       const b = e.target.closest('[data-open]'); if (b) { const v = b.dataset.open; window.open(/^https?:/.test(v) ? v : fileUrl(v), '_blank'); }
@@ -471,7 +474,7 @@ function createTranscript() {
     if (b) { turn.steps.classList.remove('settled'); if (turn.count === 0 || activity) { turn.steps.hidden = false; showLive(liveText()); } }
     else { settleTurn(); if (turn.count === 0) turn.steps.hidden = true; }
   }
-  return { useStar: (f) => { starHtml = f; }, useTail: (f) => { tail = f; }, toBottom, mount, render, append, reveal, showAll, questions, clear, prime, pend, md, setBusy, setSubagents, markSub, tick };
+  return { useStar: (f) => { starHtml = f; }, useAgain: (f) => { onAgain = f; }, useTail: (f) => { tail = f; }, toBottom, mount, render, append, reveal, showAll, questions, clear, prime, pend, md, setBusy, setSubagents, markSub, tick };
 }
 // ---- 보조 작업 칩·서랍이 함께 쓰는 표기(2026-09-11) ----
 const SUB_STATUS_KO = { running: '작업 중', done: '완료', quiet: '조용함' };

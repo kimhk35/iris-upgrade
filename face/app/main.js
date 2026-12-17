@@ -223,18 +223,19 @@
   function render() {
     try { IvHint.sync(); } catch {}   // 인터뷰 안내 띠(P18) — 아래에서 정의, 첫 그리기 땐 아직 없을 수 있음
     sortSessions();
-    const list = $('#session-list');
+    const list = $('#session-list'); Tint.bar(sessions, render); const tinted = !!Tint.only(); // 색으로 모아 보는 동안은 묶음 머리 없이 그 색만(11차)
     if (!renaming) { list.innerHTML = ''; // 이름을 고치는 동안은 목록을 다시 그리지 않는다(상태 방송마다 입력칸이 날아가지 않게, v2.85)
     const pinnedN = sessions.filter(s => s.pinned).length; const byFolder = grouped(); let lastG = null;
     for (const b of document.querySelectorAll('[data-group]')) b.setAttribute('aria-checked', String(b.dataset.group === (byFolder ? 'folder' : '')));
     sessions.forEach((s, i) => {
       // 고정 묶음 머리(P18 2026-11-19): 고정한 대화가 있을 때만 「고정됨」·「대화」 두 머리를 넣는다
-      if (pinnedN && (i === 0 || (i === pinnedN && !byFolder))) { const h = document.createElement('li'); h.className = 'sgroup'; h.textContent = i === 0 ? '고정됨' : '대화'; list.appendChild(h); }
-      if (byFolder && !s.pinned) { const g = groupOf(s); if (g !== lastG) { lastG = g; groupHead(list, s, i); } if (folded.has(g) && s.id !== current) return; }
-      const li = document.createElement('li'); li.className = 'srow' + (s.id === current ? ' active' : '') + (s.pinned ? ' pinned' : ''); li.dataset.id = s.id; li.draggable = true;
+      if (!Tint.shows(s)) return;
+      if (!tinted && pinnedN && (i === 0 || (i === pinnedN && !byFolder))) { const h = document.createElement('li'); h.className = 'sgroup'; h.textContent = i === 0 ? '고정됨' : '대화'; list.appendChild(h); }
+      if (!tinted && byFolder && !s.pinned) { const g = groupOf(s); if (g !== lastG) { lastG = g; groupHead(list, s, i); } if (folded.has(g) && s.id !== current) return; }
+      const li = document.createElement('li'); li.className = 'srow' + (s.id === current ? ' active' : '') + (s.pinned ? ' pinned' : ''); li.dataset.id = s.id; li.draggable = true; const tint = Tint.of(s.color); if (tint) { li.classList.add('tinted'); li.style.setProperty('--tint', tint[2]); }
       li.innerHTML = `<span class="dot ${viewStatus(s)}" title="${statusText(s)}"></span>
         <span class="sname" title="${esc(`${s.title || shortPath(s.cwd)}\n(두 번 클릭 · F2 = 이름 바꾸기)`)}"><span class="stitle">${esc(s.title || shortPath(s.cwd))}</span>${liveN(s.id) ? `<span class="subn${SubPanel.running(s.id) || bgN(s.id) ? '' : ' quiet'}" title="${esc([`살아 있는 보조 작업 ${SubPanel.alive(s.id)}개(실행 중 ${SubPanel.running(s.id)}) · 배경 작업 ${bgN(s.id)}개`, ...bgLines(s.id)].join('\n'))}">⁺${liveN(s.id)}</span>` : ''}</span><span class="sside"><span class="sidx"${s.pinned ? ' title="고정됨"' : ''}>${s.pinned ? Icons.svg('pin', 13) : i + 1 - (pinnedN && !s.pinned ? pinnedN : 0)}</span><button class="srename" title="이름 바꾸기 (F2)" aria-label="이름 바꾸기">${Icons.svg('pencil', 14)}</button><button class="smore" title="고정 · 이름 바꾸기 · 삭제 (오른쪽 클릭도 됨)" aria-label="메뉴">${Icons.svg('more', 14)}</button></span>
-        <span class="smeta"><span class="chip ${s.agent}">${AGENT_KO[s.agent]}</span> ${s.id !== current && Drafts.has(s.id) ? '<span class="sdraft" title="보내지 않은 글이 있어요">쓰던 글</span> · ' : ''}${s.title && !(byFolder && !s.pinned) ? `<span class="sfold" title="${esc(s.cwd)}">${esc(shortPath(s.cwd))}</span> · ` : ''}${esc(s.modelLabel || s.model)}${effTxt(esc(s.effort || ''))}${permText(s) ? ' · ' + esc(permText(s)) : ''} · ${statusText(s)}</span>`;
+        <span class="smeta"><span class="chip ${s.agent}">${AGENT_KO[s.agent]}</span> ${tint ? `<span class="stint">${tint[1]}</span> · ` : ''}${s.id !== current && Drafts.has(s.id) ? '<span class="sdraft" title="보내지 않은 글이 있어요">쓰던 글</span> · ' : ''}${s.title && !(byFolder && !s.pinned) ? `<span class="sfold" title="${esc(s.cwd)}">${esc(shortPath(s.cwd))}</span> · ` : ''}${esc(s.modelLabel || s.model)}${effTxt(esc(s.effort || ''))}${permText(s) ? ' · ' + esc(permText(s)) : ''} · ${statusText(s)}</span>`;
       li.onclick = () => { if (s.id === current && setupMode === 'new') return; select(s.id); }; // 이미 보는 줄은 다시 그리지 않는다 — 두 번 클릭의 둘째 클릭이 사라진 줄에 떨어지지 않게(v2.85)
       li.querySelector('.srename').onclick = (e) => { e.stopPropagation(); startRename(s.id, li.querySelector('.stitle')); }; // 연필(v2.86) = 선택하지 않고 그 자리에서 고친다
       li.querySelector('.smore').onclick = (e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); RowMenu.open(s.id, r.right, r.bottom + 4); }; // ⋯ 줄 메뉴(P18 2026-11-19)
@@ -248,7 +249,7 @@
       list.appendChild(li);
     }); }
     $('#rail-count').textContent = sessions.length ? `${sessions.length}` : '';
-    const endedN = endedSessions().length; $('#btn-clean').hidden = !endedN; $('#btn-clean').title = `끝난 대화 ${endedN}개를 목록에서 지우기(고정한 대화는 남김)`;
+    const endedN = endedSessions().length; $('#btn-clean').hidden = !endedN; $('#btn-clean').title = `${tinted ? `「${Tint.name(Tint.only())}」 색 중 ` : ''}끝난 대화 ${endedN}개를 목록에서 지우기(고정한 대화는 남김)`;
     if (current && current !== 'preview' && !cur()) current = null;
     $('#view').hidden = !current;
     IrisStars.setDim(!!current);
@@ -332,7 +333,12 @@
   // 삭제 = 목록에서만(사용자 결정): Claude·Codex·Gemini 가 각자 가진 원래 기록 파일은 남는다. 도는 대화는 확인 뒤 끄고(DELETE = PID 트리만) 지운다.
   // 메뉴는 ⋯ 단추·오른쪽 클릭으로 뜨고, 바깥을 누르거나 Esc(onEscape 맨 앞)면 닫힌다. 모든 확인은 페이지 Dialog(네이티브 confirm 금지).
   function isEnded(s) { return s.status === 'dead' || s.status === 'exited'; }
-  function endedSessions() { return sessions.filter(s => !s.pinned && isEnded(s)); }
+  function endedSessions() { return sessions.filter(s => !s.pinned && isEnded(s) && Tint.shows(s)); } // 색으로 모아 보는 동안은 보이는 것만
+  async function setColor(id, color) {
+    const s = sessions.find(x => x.id === id); if (!s) return;
+    try { const j = await api('POST', `/api/sessions/${id}/color`, { color }); s.color = j.color; render(); }
+    catch (e) { Dialog.alert('색을 바꾸지 못했습니다: ' + e.message); }
+  }
   async function togglePin(id) {
     const s = sessions.find(x => x.id === id); if (!s) return;
     try { const j = await api('POST', `/api/sessions/${id}/pin`, { pinned: !s.pinned }); s.pinned = !!j.pinned; render(); }
@@ -351,7 +357,7 @@
   }
   async function cleanEnded() {
     const list = endedSessions(); if (!list.length) return;
-    if (!(await Dialog.confirm(`끝난 대화 ${list.length}개를 목록에서 지울까요?\n고정한 대화와 작업 중인 대화는 남겨요. 각 AI 의 원래 기록 파일도 남아 있어요.`, { okLabel: `${list.length}개 지우기`, danger: true }))) return;
+    if (!(await Dialog.confirm(`${Tint.only() ? `「${Tint.name(Tint.only())}」 색을 붙인 ` : ''}끝난 대화 ${list.length}개를 목록에서 지울까요?\n고정한 대화와 작업 중인 대화는 남겨요. 각 AI 의 원래 기록 파일도 남아 있어요.`, { okLabel: `${list.length}개 지우기`, danger: true }))) return;
     let fail = 0; const bin = [];
     for (const s of list) { try { const j = await api('POST', `/api/sessions/${s.id}/forget`); bin.push(j.trash); sessions = sessions.filter(x => x.id !== s.id); } catch { fail++; } }
     Trash.offer(bin, `끝난 대화 ${bin.length}개를 지웠어요`);
@@ -366,8 +372,9 @@
       close(); const s = sessions.find(v => v.id === id); if (!s) return; forId = id;
       el = document.createElement('div'); el.className = 'row-menu'; el.setAttribute('role', 'menu');
       const item = (act, icon, text, danger) => `<button type="button" role="menuitem" data-act="${act}"${danger ? ' class="danger"' : ''}>${Icons.svg(icon, 15)}<span>${text}</span></button>`;
-      el.innerHTML = item('pin', 'pin', s.pinned ? '고정 풀기' : '맨 위에 고정') + item('rename', 'pencil', '이름 바꾸기') + '<hr>' + item('delete', 'trash', '삭제', true);
+      el.innerHTML = item('pin', 'pin', s.pinned ? '고정 풀기' : '맨 위에 고정') + item('rename', 'pencil', '이름 바꾸기') + Tint.menu(s.color) + '<hr>' + item('delete', 'trash', '삭제', true);
       el.addEventListener('click', (e) => {
+        const c = e.target.closest('button[data-tint]'); if (c) { e.stopPropagation(); const sid = forId; close(); setColor(sid, c.dataset.tint); return; }
         const b = e.target.closest('button[data-act]'); if (!b) return; e.stopPropagation(); const act = b.dataset.act, sid = forId; close();
         if (act === 'pin') togglePin(sid);
         else if (act === 'delete') deleteSession(sid);
@@ -391,7 +398,7 @@
   });
 
   // ---------- 세션 선택 / 새 요청 모드 ----------
-  function select(id) { current = id; Notify.seen(id); setupMode = 'new'; Canvas.onSession(id, sessions.find(x => x.id === id)?.cwd); ensureTerm(); render(); attach(id); SubPanel.onSession(id); if (mode === 'term') term.focus(); else $('#composer-text').focus(); }
+  function select(id) { current = id; const pickd = sessions.find(x => x.id === id); if (pickd && !Tint.shows(pickd)) Tint.all(); Notify.seen(id); setupMode = 'new'; Canvas.onSession(id, sessions.find(x => x.id === id)?.cwd); ensureTerm(); render(); attach(id); SubPanel.onSession(id); if (mode === 'term') term.focus(); else $('#composer-text').focus(); }
   function goHome() { current = null; setupMode = 'new'; Canvas.onSession(null); send({ type: 'detach' }); SubPanel.onSession(null); Transcript.clear(); Approval.render(null); render(); $('#composer-text').focus(); }
   let revealTo = null; // 지난 대화 검색에서 고른 자리 { id, i }
   function attach(id) { send({ type: 'attach', id }); setTimeout(doFit, 50); loadTranscript(id); }
@@ -703,7 +710,12 @@
   }
   ta.addEventListener('input', autoGrow);
   Drafts.init({ textarea: ta, files: attachments, profile: () => Profile.me()?.id || '', onLoad: () => { autoGrow(); renderAttach(); try { History.reset(); } catch {} } });
-  function autoGrow() { ta.style.height = 'auto'; ta.style.height = Math.min(190, ta.scrollHeight) + 'px'; }
+  function autoGrow() { if (Ask.isBig()) { ta.style.height = Ask.height() + 'px'; return; } ta.style.height = 'auto'; ta.style.height = Math.min(190, ta.scrollHeight) + 'px'; }
+  // 고른 글로 묻기 · 질문 고쳐 다시 묻기 · 입력창 크게(P18 11차, app/ask.js)
+  Ask.init({ textarea: ta, grow: autoGrow, key: () => Drafts.key(), can: () => mode === 'chat' && ![Dialog, Zoom, Settings, Search, Keeps, Trash, Palette, Compare, Tutorial, FolderPicker].some((x) => x.isOpen()),
+    attach: (paths) => { for (const p of paths) if (!attachments.some((a) => a.path === p)) attachments.push({ name: p.split(/[\\/]/).pop(), path: p }); renderAttach(); Drafts.stash(); },
+    note: (t) => Notify.push({ title: t, sub: '', status: 'idle', force: true }) });
+  Transcript.useAgain(Ask.again);
   async function submit() {
     let typed = ta.value.replace(/\r\n/g, '\n').trim();
     let text = withAttachments(typed); if (!text.trim()) return;
@@ -734,7 +746,7 @@
         select(rec.id);
         Transcript.prime(text); // 기록파일이 생기기 전에도 요청문 + "세션 여는 중"을 바로 보여 준다(멈춘 것처럼 보이지 않게)
       }
-      Drafts.sent(draftKey); autoGrow();
+      Drafts.sent(draftKey); Ask.setBig(false); autoGrow();
       setTimeout(() => LocalUse.refresh(true), 4000);
     } catch (e) { Dialog.alert(e.message); }
     finally { btn.disabled = false; btn.classList.remove('busy'); }
@@ -1008,6 +1020,7 @@
     const now = Date.now(); if (now - lastEscAt < 300) return; lastEscAt = now;
     if (renaming) { renaming.cancel(); return; }      // 이름 고치는 중 Esc = 고치기 취소만(작업 중단 아님, v2.85)
     if (Dialog.ownsEscape()) return;                   // 확인 창을 닫는 Esc 는 그 창의 것(작업 중단으로 새지 않게, P18 2026-11-24)
+    if (Ask.close()) return;                           // 「이 부분 묻기」 단추 = 감추기만(중단 아님)
     if (Menu.close()) return;                          // ⋯ · 첨부 작은 메뉴
     if (Templates.close() || ChatExport.close()) return; // 서식함 · 내보내기 작은 창
     if (Palette.close()) return;                       // 빠른 찾기(Ctrl+K)
@@ -1028,6 +1041,7 @@
     if (!$('#cam').hidden) { camStop(); return; }
     if (FolderPicker.isOpen()) { FolderPicker.hide(); return; }
     if (setupMode === 'switch') { setupMode = 'new'; renderSetup(); return; }
+    if (Ask.setBig(false)) return;                     // 크게 펼친 입력창 = 작게만(중단은 한 번 더)
     // 확인 카드가 떠 있으면 Esc = 터미널과 같게 취소 키(ESC)를 그 세션에 보낸다(v2.43)
     if (mode === 'chat' && Approval.isOpen() && Approval.choose('\x1b')) { ta.focus(); return; }
     // 대화 화면에서도 터미널처럼 Esc = 진행 중인 작업 중단(작업 중인 세션에만 ESC 키를 보낸다). 터미널 화면은 xterm이 직접 보낸다.
@@ -1099,6 +1113,8 @@
       { name: '지난 대화 검색', key: 'Ctrl+Shift+F', words: '찾기 기록', run: () => Search.open() },
       { name: '대화 안에서 찾기', key: 'Ctrl+F', words: '이 대화 낱말 검색', when: () => !!cur(), run: () => { setMode('chat'); Find.open(); } },
       { name: '내 질문으로 가기', words: '보낸 요청 목록 점프', when: () => !!cur(), run: () => { setMode('chat'); Find.open(true); } },
+      { name: Ask.isBig() ? '입력창 작게' : '입력창 크게', key: 'Ctrl+Shift+E', words: '긴 글 쓰기 펼치기', run: () => Ask.setBig(!Ask.isBig()) },
+      { name: '대화 폭과 줄 사이', words: '읽기 편하게 간격 좁게 넓게', run: () => Settings.show('design') },
       { name: '방해 금지 시간', words: '알림 끄기 조용히 소리 밤', run: () => Settings.show('notify') },
       { name: '최근 지운 대화', words: '휴지통 되살리기 되돌리기 복구 삭제', run: () => Trash.open() },
       { name: '낮과 밤 테마', words: '밝은 어두운 자동 라이트 다크 모드', run: () => Settings.show('design') },
