@@ -42,6 +42,7 @@ window.Voice = (() => {
     await start();
   }
   async function start() {
+    window.Speak?.stop(); // 읽어 주는 소리가 녹음에 들어가지 않게
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
     catch (e) { return Dialog.alert('마이크를 열 수 없습니다: ' + e.message + '\n(윈도우 설정 → 개인 정보 → 마이크 허용을 확인해 주세요)'); }
     state = 'recording'; discard = false; chunks = []; busy(true);

@@ -426,6 +426,10 @@ function createTranscript() {
     el.classList.remove('found'); void el.offsetWidth; el.classList.add('found'); setTimeout(() => el.classList.remove('found'), 3200);
     return true;
   }
+  /** 대화 안에서 찾기(find.js, P18 9차): 안 그린 앞쪽까지 모두 그린다 */
+  function showAll() { while (root && shown < items.length) showMore(); }
+  /** 내가 보낸 요청 목록 { i, text } — 첨부 목록은 뺀 첫 글 */
+  function questions() { return items.filter((it) => it.kind === 'user' && it.i != null).map((it) => ({ i: it.i, text: stripPasteMarks(it.text).replace(/\n\n\[첨부 파일\]\n[\s\S]+$/, '').replace(/\s+/g, ' ').trim().slice(0, 160) || '첨부 파일' })); }
   function unknownBanner(meta) {
     const n = meta?.unknown || 0; if (n === unknownCount) return; unknownCount = n;
     let b = root.querySelector('.unknown-banner');
@@ -441,7 +445,7 @@ function createTranscript() {
     if (b) { turn.steps.classList.remove('settled'); if (turn.count === 0 || activity) { turn.steps.hidden = false; showLive(liveText()); } }
     else { settleTurn(); if (turn.count === 0) turn.steps.hidden = true; }
   }
-  return { useStar: (f) => { starHtml = f; }, mount, render, append, reveal, clear, prime, pend, md, setBusy, setSubagents, markSub, tick };
+  return { useStar: (f) => { starHtml = f; }, mount, render, append, reveal, showAll, questions, clear, prime, pend, md, setBusy, setSubagents, markSub, tick };
 }
 // ---- 보조 작업 칩·서랍이 함께 쓰는 표기(2026-09-11) ----
 const SUB_STATUS_KO = { running: '작업 중', done: '완료', quiet: '조용함' };

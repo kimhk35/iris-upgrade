@@ -7,6 +7,8 @@
    - 보조 작업 보류(v2.40, 2026-09-11): done이 왔는데 그 세션에 실행 중인 보조(서브에이전트)가 있으면 알림을 보류한다. 보조가 끝나 메인이 다시 '작업 중'이 되면
      보류를 지우고(진짜 끝날 때 원래 방식으로 알림), 마지막 보조가 끝나고 3초가 지나도 메인이 안 깨어나면 보류했던 알림을 '보조 N개 포함'을 붙여 띄운다.
      보조 자체의 완료 알림은 만들지 않는다(2026-09-11 사용자 결정).
+   - 방해 금지 시간(P18 2026-12-17 9차): quietOn·quietFrom·quietTo·quietAsk. 저절로 뜨는 알림(세션 끝남 · external · auto: true)만 붙잡아 두었다가
+     시간이 지나면 한 번에 알린다. 내가 누른 일의 대답(force)과 메모리 경고는 그대로. 그사이 열어 본 대화는 다시 알리지 않는다(seen).
    사용: Notify.init({ onPick, current, enabled, osEnabled }) · Notify.onStatus(msg, session, subsRunning) · Notify.onSubs(id, running, total, session) · Notify.push({...}) */
 window.Notify = (() => {
   const $ = (s) => document.querySelector(s);
@@ -14,7 +16,8 @@ window.Notify = (() => {
   const STATUS_KO = { idle: '작업이 끝났습니다', attention: '확인이 필요합니다', exited: '세션이 종료됐습니다', dead: '세션이 종료됐습니다' };
   const AGENT_KO = { claude: 'Claude', codex: 'Codex' };
   const MAX = 4, TTL = 8000;
-  let opts = { onPick: () => {}, current: () => null, enabled: () => true, osEnabled: () => true };
+  let opts = { onPick: () => {}, current: () => null, enabled: () => true, osEnabled: () => true, quiet: () => ({}), known: () => true };
+  let held = []; // 방해 금지 시간에 붙잡아 둔 것 { id, title, sub, status, run? }
   const busyAt = new Map(); // 세션별 '작업 중' 시작 시각(걸린 시간 표시용)
   const pending = new Map(); // 세션별 보류한 완료 알림 { m, s, started, timer } — 보조가 아직 실행 중일 때
   const SUBS_GRACE_MS = 3000; // 마지막 보조가 끝난 뒤 메인이 깨어나길 기다리는 시간
@@ -28,8 +31,9 @@ window.Notify = (() => {
   const shortPath = (p) => String(p || '').split(/[\\/]/).filter(Boolean).slice(-1)[0] || p || '';
 
   /** 알림 하나. { id, title, sub, status, force, actions, sticky } — force = 설정·초점 규칙을 무시. actions = [{ label, main, run }] 단추, sticky = 누를 때까지 남음. */
-  function push({ id, title, sub, status = 'idle', force = false, actions = null, sticky = false }) {
+  function push({ id, title, sub, status = 'idle', force = false, actions = null, sticky = false, auto = false }) {
     if (!force && !opts.enabled()) return null;
+    if (auto && isQuiet()) { hold({ id, title, sub, status, run: () => push({ id, title, sub, status, force, actions, sticky }) }); return null; }
     const host = box();
     while (host.children.length >= MAX) host.firstElementChild.remove();
     const el = document.createElement('div'); el.className = `toast ${status}`; el.setAttribute('role', 'status');
@@ -70,6 +74,29 @@ window.Notify = (() => {
 
   function dropPending(id) { const p = pending.get(id); if (!p) return; if (p.timer) clearTimeout(p.timer); pending.delete(id); }
 
+  // ---- 방해 금지 시간 ----
+  const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
+  /** c = { quietOn, quietFrom, quietTo }. 밤을 넘기는 시간(22:00~07:00)도 된다. 시작 = 끝이면 쓰지 않는 것으로 본다. */
+  function isQuiet(c = opts.quiet() || {}, d = new Date()) {
+    const a = c.quietFrom, b = c.quietTo; if (!c.quietOn || !HM.test(a) || !HM.test(b) || a === b) return false;
+    const t = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    return a < b ? t >= a && t < b : t >= a || t < b;
+  }
+  function hold(x) { held = held.filter((y) => x.id ? y.id !== x.id : y.title !== x.title); held.push(x); if (held.length > 50) held.shift(); }
+  const seen = (id) => { held = held.filter((x) => x.id !== id); };
+  /** 시간이 지났으면 모아 둔 것을 알린다(15초마다 · 설정을 바꿨을 때). 컴퓨터가 자다 깨도 다음 번에 잡힌다. */
+  function release() {
+    if (!held.length || isQuiet()) return;
+    const l = held; held = []; for (const x of l) if (x.run) x.run();
+    const done = l.filter((x) => !x.run && (x.force || opts.enabled())); if (!done.length) return;
+    const name = (x) => x.sess && !opts.known(x.id) ? '잠긴 대화' : x.title;
+    const os = (o) => { if (winAway() && opts.osEnabled()) osNotify(o); };
+    if (done.length === 1) { const o = { ...done[0], title: name(done[0]) }; push({ ...o, force: true, sticky: true }); return os(o); }
+    const o = { id: null, title: `방해 금지 시간에 온 알림 ${done.length}개`, sub: done.slice(-5).map((x) => `${name(x)} — ${x.short || x.sub}`).join('\n') + (done.length > 5 ? `\n그 밖에 ${done.length - 5}개` : ''), status: done.some((x) => x.status === 'attention') ? 'attention' : 'idle' };
+    const go = done.filter((x) => x.sess && opts.known(x.id)).slice(-3).map((x) => ({ label: x.title.length > 12 ? x.title.slice(0, 12) + '…' : x.title, run: () => opts.onPick(x.id) }));
+    push({ ...o, force: true, sticky: true, actions: [...go, { label: '닫기' }] }); os(o);
+  }
+
   /** 창이 숨어 있거나(hidden) 보이지 않거나(visibilityState) 초점이 없으면 true — fire()·external() 이 같은 기준으로 판단(F10). */
   function winAway() { return document.hidden || document.visibilityState !== 'visible' || !document.hasFocus(); }
 
@@ -77,6 +104,7 @@ window.Notify = (() => {
    *  subsAlive = 그 세션에서 살아 있는 보조 수(running + quiet; 있으면 알림 보류 — 조용한 것도 끝난 게 아니다, v2.40.1). */
   function onStatus(m, s, subsAlive = 0) {
     if (m.status === 'busy') {
+      seen(m.id); // 다시 일을 시작했으면 앞서 끝난 알림은 낡았다
       // 보류 중이던 세션이 다시 일한다(보조가 끝나 메인이 깨어남): 보류를 지우되 시작 시각은 이어 간다(보조 시간까지 걸린 시간에 포함)
       const p = pending.get(m.id); dropPending(m.id);
       busyAt.set(m.id, p?.started || Date.now()); return;
@@ -101,12 +129,15 @@ window.Notify = (() => {
     const took = fmtDur(started ? Date.now() - started : 0);
     const combo = s ? `${AGENT_KO[s.agent] || s.agent || ''} ${s.modelLabel || s.model || ''}`.trim() : '';
     const sub = [STATUS_KO[m.status] || m.status, subsTotal > 0 && `보조 ${subsTotal}개 포함`, took && `${took} 걸림`, combo].filter(Boolean).join(' · ');
+    if (isQuiet() && !(m.status === 'attention' && opts.quiet().quietAsk)) { hold({ id: m.id, title, sub, status: m.status, sess: true, short: STATUS_KO[m.status] }); return; }
     push({ id: m.id, title, sub, status: m.status });
     if (away && opts.osEnabled()) osNotify({ id: m.id, title, sub });
   }
 
   /** 모듈(콘센트)이 부탁한 알림: 화면 알림 + 창이 뒤면 OS 알림. 내용은 모듈이 준 title·sub 뿐(코어는 아무것도 덧붙이지 않음). */
   function external({ id, title, sub, status = 'idle', force = false }) {
+    if (!force && !opts.enabled()) return null;
+    if (isQuiet()) { hold({ id, title, sub, status, force }); return null; }
     const el = push({ id, title, sub, status, force }); if (force) el?.classList.add('wrap');
     if (el && winAway() && opts.osEnabled?.()) osNotify({ id, title, sub });
     return el;
@@ -118,6 +149,6 @@ window.Notify = (() => {
     push(sample);
     if (opts.osEnabled()) osNotify(sample);
   }
-  function init(o) { opts = { ...opts, ...o }; box(); }
-  return { init, onStatus, onSubs, push, preview, requestOs, external };
+  function init(o) { opts = { ...opts, ...o }; box(); setInterval(release, 15000); }
+  return { init, onStatus, onSubs, push, preview, requestOs, external, isQuiet, release, seen, held: () => held.length };
 })();

@@ -8,7 +8,7 @@ window.Settings = (() => {
   const BRAND = { name: 'IRIS', mark: 'cube', font: 'segoe-script', markSpeed: 2 }; // 고정 정체성 — 설정에서 바꿀 수 없다
   // 권한 기본값(2026-09-14 사용자 결정): 새 설치는 처음부터 최대 권한 — Claude 「전부 허용」, Codex 「묻지 않음」+「전체 접근」. 저장된 설정이 있으면 그 값이 우선.
   // intro = 켤 때마다 시작 인트로(P18, 2026-11-10 사용자 결정) · math = 수학 무대 값(속도·수식 표시·무대별 모양 값 — 표는 stars.js IRIS_MATH)
-  const DEF = { theme: 'indigo', stage: 'sphere', density: 1, pauseWhenDim: true, intro: true, sharePeople: 1, shareStop: true, privacyCheck: true, docVersions: true, fontScale: 100, railGroup: '', math: { speed: 1, formula: true, params: {} }, permission: 'bypassPermissions', approval: 'never', sandbox: 'danger-full-access', notifyDone: true, notifyOs: true }; // pauseWhenDim 기본 켬(2026-09-12 발열 사건): 저장된 설정이 있으면 그 값이 우선
+  const DEF = { theme: 'indigo', stage: 'sphere', density: 1, pauseWhenDim: true, intro: true, sharePeople: 1, shareStop: true, privacyCheck: true, docVersions: true, fontScale: 100, railGroup: '', math: { speed: 1, formula: true, params: {} }, permission: 'bypassPermissions', approval: 'never', sandbox: 'danger-full-access', notifyDone: true, notifyOs: true, quietOn: false, quietFrom: '22:00', quietTo: '07:00', quietAsk: false }; // pauseWhenDim 기본 켬(2026-09-12 발열 사건): 저장된 설정이 있으면 그 값이 우선
   let cfg = { ...DEF }, health = null, open = false, themeKeys = new Set(), agents = null, previews = [], opts = {};
   const destroyPreviews = () => { for (const p of previews) { try { p.destroy(); } catch {} } previews = []; };
 
@@ -140,6 +140,7 @@ window.Settings = (() => {
     $('#st-root').textContent = health?.root || '';
     // 알림(2026-09-11): 작업 완료 알림 켬/끔 · 창이 뒤에 있을 때 OS 알림
     $('#st-notify').checked = cfg.notifyDone !== false; $('#st-notify-os').checked = cfg.notifyOs !== false; $('#st-notify-os').disabled = cfg.notifyDone === false;
+    renderQuiet();
     // 끊긴 세션 이어 열기(autoResume, 기본 켬): 데몬 환경 변수 IRIS_FACE_AUTO_RESUME 가 있으면 그 값이 이기므로 스위치를 잠그고 까닭을 보인다
     const arEnv = health?.autoResume?.source === 'env';
     $('#st-autoresume').checked = arEnv ? !!health.autoResume.enabled : cfg.autoResume !== false;
@@ -191,7 +192,7 @@ window.Settings = (() => {
     set('#st-sum-ontology', '역할 캐릭터 · 폴더 나무');
     set('#st-sum-tools', 'Skill · MCP · Plugin');
     set('#st-sum-sched', '정해 둔 때에 새 대화로'); set('#st-sum-privacy', `개인정보 확인 ${cfg.privacyCheck === false ? '꺼짐' : '켜짐'} · 앞 판 ${cfg.docVersions === false ? '꺼짐' : '보관'}`);
-    set('#st-sum-notify', cfg.notifyDone === false ? '꺼짐' : `끝나면 알림${cfg.notifyOs !== false ? ' · 윈도 알림' : ''}`);
+    set('#st-sum-notify', cfg.notifyDone === false ? '꺼짐' : `끝나면 알림${cfg.notifyOs !== false ? ' · 윈도 알림' : ''}${cfg.quietOn ? ` · 방해 금지 ${cfg.quietFrom}~${cfg.quietTo}` : ''}`);
     set('#st-sum-mods', modsSum);
     const items = auth?.info?.items || [], due = authDue(), hasAuth = !!(auth?.available || health?.features?.auth);
     const nCl = items.filter(i => i.group !== 'iris' && i.provider !== 'codex').length, nCx = items.filter(i => i.group !== 'iris' && i.provider === 'codex').length;
@@ -328,7 +329,7 @@ window.Settings = (() => {
     if (m.info) { upd = m.info; updBusy = false; }
     else if (m.phase === 'download' && upd) upd.applying = { part: m.part, index: m.index || 1, count: m.count || 1, received: m.received, total: m.total };
     if (m.phase === 'error' || m.phase === 'ready' || m.phase === 'checked') updBusy = false;
-    if (m.phase === 'auto-start') Notify.push({ title: `새 판 ${m.version || ''}`, sub: `쓰시는 동안 뒤에서 받을게요${m.size ? ` · ${Math.max(1, Math.round(m.size / 1e6))}MB` : ''}`, status: 'idle', force: true });
+    if (m.phase === 'auto-start') Notify.push({ auto: true, title: `새 판 ${m.version || ''}`, sub: `쓰시는 동안 뒤에서 받을게요${m.size ? ` · ${Math.max(1, Math.round(m.size / 1e6))}MB` : ''}`, status: 'idle', force: true });
     if (m.phase === 'ready' && m.auto) askApply();
     if (m.phase === 'auto' && upd?.autoSkip === 'metered') askMetered();
     if (open) renderUpdate();
@@ -338,13 +339,13 @@ window.Settings = (() => {
   function askApply() {
     const p = upd?.plan; if (!p || askedFor === p.createdAt || upd.mode === 'dev') return; askedFor = p.createdAt;
     const v = upd.headline?.version || p.items?.[0]?.version || '';
-    Notify.push({ title: `${v} 판을 받아 두었어요`, sub: '적용하면 IRIS가 닫혔다 다시 열립니다', status: 'idle', force: true, sticky: true, actions: [{ label: '지금 적용', main: true, run: () => updAct('apply-now') }, { label: '나중에' }] });
+    Notify.push({ auto: true, title: `${v} 판을 받아 두었어요`, sub: '적용하면 IRIS가 닫혔다 다시 열립니다', status: 'idle', force: true, sticky: true, actions: [{ label: '지금 적용', main: true, run: () => updAct('apply-now') }, { label: '나중에' }] });
   }
   function askMetered() {
     const v = upd?.headline?.version; if (!v || meteredFor === v) return;
     try { if (localStorage.getItem('iris.update.metered') === v) return; localStorage.setItem('iris.update.metered', v); } catch {} meteredFor = v;
     const mb = Math.round((upd.latest?.package?.size || 0) / 1e6);
-    Notify.push({ title: `새 판 ${v}이 있어요`, sub: `「데이터 요금이 드는 연결」로 표시된 인터넷이라 받지 않았어요${mb ? `(약 ${mb}MB)` : ''}`, status: 'idle', force: true, sticky: true, actions: [{ label: '지금 받기', main: true, run: () => updAct('apply') }, { label: '나중에' }] });
+    Notify.push({ auto: true, title: `새 판 ${v}이 있어요`, sub: `「데이터 요금이 드는 연결」로 표시된 인터넷이라 받지 않았어요${mb ? `(약 ${mb}MB)` : ''}`, status: 'idle', force: true, sticky: true, actions: [{ label: '지금 받기', main: true, run: () => updAct('apply') }, { label: '나중에' }] });
   }
   const setUpdate = (info) => { if (info) { upd = info; notice(); if (info.plan && info.headline) setTimeout(askApply, 2500); if (open) renderUpdate(); } };
   /** 적용기가 남긴 결과(데몬 hello 의 updateResult) → 토스트 한 개. */
@@ -424,7 +425,7 @@ window.Settings = (() => {
     const key = `${new Date().toISOString().slice(0, 10)}|${due.map(i => `${i.id}=${i.level}`).join(',')}`;
     try { if (localStorage.getItem('iris.auth.noticed') === key) return; localStorage.setItem('iris.auth.noticed', key); } catch {}
     const sub = due.map(i => i.level === 'expired' ? `${i.label} 만료` : `${i.label} D-${i.daysLeft}`).join(' · ');
-    Notify.push({ title: '로그인 갱신 필요', sub: `${sub} — 설정 → 인증에서 갱신`, status: 'attention', force: true });
+    Notify.push({ auto: true, title: '로그인 갱신 필요', sub: `${sub} — 설정 → 인증에서 갱신`, status: 'attention', force: true });
   }
   function renderAuth() {
     const sec = $('#st-auth-sec'), host = $('#st-auth'), head = $('#st-auth-h'), btn = $('#st-auth-act'); if (!sec) return;
@@ -527,6 +528,13 @@ window.Settings = (() => {
   let fontSet = 0;
   function applyZoom() { const v = fontNow(); if (v === fontSet) return; fontSet = v; if (!window.irisHost?.zoom?.(v / 100)) document.body.style.zoom = v === 100 ? '' : v / 100; }
   function fontStep(d) { pick({ fontScale: d ? Math.max(80, Math.min(160, fontNow() + d)) : 100 }); }
+  /** 방해 금지 시간(P18 9차) — 판정은 notify.js isQuiet 한 곳 */
+  function renderQuiet() {
+    const on = !!cfg.quietOn; $('#st-quiet').checked = on; $('#st-quiet-ask').checked = !!cfg.quietAsk;
+    for (const [id, v] of [['#st-quiet-from', cfg.quietFrom], ['#st-quiet-to', cfg.quietTo]]) { const el = $(id); el.disabled = !on; if (document.activeElement !== el) el.value = v; }
+    $('#st-quiet-ask').disabled = !on;
+    $('#st-quiet-now').textContent = !on ? '' : cfg.quietFrom === cfg.quietTo ? '시작과 끝이 같아요. 다르게 정해 주세요' : Notify.isQuiet(cfg) ? '지금은 방해 금지 시간이에요' : '지금은 알림이 바로 떠요';
+  }
   function pick(patch) { Object.assign(cfg, patch); applyAll(); save(); renderPanel(); }
   /** 계정 공유 사람 수(1~50) — 설정 칸과 머리줄 「계정 공유」 작은 창(main.js TeamPop)이 같은 길로 저장한다. */
   function setRailGroup(v) { pick({ railGroup: v === 'folder' ? 'folder' : '' }); }
@@ -573,6 +581,9 @@ window.Settings = (() => {
     $('#st-autoresume').addEventListener('change', (e) => pick({ autoResume: e.target.checked }));
     $('#st-notify').addEventListener('change', (e) => pick({ notifyDone: e.target.checked }));
     $('#st-notify-os').addEventListener('change', (e) => { if (e.target.checked) Notify.requestOs(); pick({ notifyOs: e.target.checked }); });
+    $('#st-quiet').addEventListener('change', (e) => { pick({ quietOn: e.target.checked }); Notify.release(); });
+    $('#st-quiet-ask').addEventListener('change', (e) => pick({ quietAsk: e.target.checked }));
+    for (const [id, k] of [['#st-quiet-from', 'quietFrom'], ['#st-quiet-to', 'quietTo']]) { $(id).addEventListener('change', (e) => { if (e.target.value) { pick({ [k]: e.target.value }); Notify.release(); } }); $(id).addEventListener('blur', renderQuiet); }
     $('#st-notify-test').onclick = () => Notify.preview();
     fetch('/api/agents').then(r => r.json()).then((a) => { agents = a; if (open) renderPanel(); }).catch(() => {});
     $('#st-mods').addEventListener('click', (e) => { const b = e.target.closest('button[data-act]'); if (!b) return; modAct(b.closest('[data-mod]').dataset.mod, b.dataset.act); });

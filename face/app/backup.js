@@ -41,7 +41,7 @@ window.Backup = (() => {
     $('#bk-save').onclick = safe(save); $('#bk-now').onclick = safe(async () => { if (dirty) throw new Error('바꾼 것을 먼저 「저장」해 주세요.'); const r = await call('/now', {}); await Dialog.alert(`백업했어요.\n${r.name}\n\n대화 ${r.count.sessions}개 · 폴더 ${r.count.folders}개`); });
     $('#bk-list').addEventListener('click', (e) => { const b = e.target.closest('[data-bk]'); if (b) safe(restore)(b.dataset.bk); });
     document.addEventListener('iris:pane', (e) => { if (e.detail === 'move') { dirty = false; load(); } });
-    load().then(() => { if (info?.old) Notify.push({ title: '한 달 넘게 백업하지 못했어요', sub: '설정의 「백업·옮기기」에서 저장할 곳을 확인해 주세요.', status: 'attention', force: true }); });
+    load().then(() => { if (info?.old) Notify.push({ title: '한 달 넘게 백업하지 못했어요', sub: '설정의 「백업·옮기기」에서 저장할 곳을 확인해 주세요.', status: 'attention', force: true, auto: true }); });
   }
   return { init, load, onChange };
 })();

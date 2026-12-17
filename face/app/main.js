@@ -389,7 +389,7 @@
   });
 
   // ---------- 세션 선택 / 새 요청 모드 ----------
-  function select(id) { current = id; setupMode = 'new'; Canvas.onSession(id, sessions.find(x => x.id === id)?.cwd); ensureTerm(); render(); attach(id); SubPanel.onSession(id); if (mode === 'term') term.focus(); else $('#composer-text').focus(); }
+  function select(id) { current = id; Notify.seen(id); setupMode = 'new'; Canvas.onSession(id, sessions.find(x => x.id === id)?.cwd); ensureTerm(); render(); attach(id); SubPanel.onSession(id); if (mode === 'term') term.focus(); else $('#composer-text').focus(); }
   function goHome() { current = null; setupMode = 'new'; Canvas.onSession(null); send({ type: 'detach' }); SubPanel.onSession(null); Transcript.clear(); Approval.render(null); render(); $('#composer-text').focus(); }
   let revealTo = null; // 지난 대화 검색에서 고른 자리 { id, i }
   function attach(id) { send({ type: 'attach', id }); setTimeout(doFit, 50); loadTranscript(id); }
@@ -1011,6 +1011,7 @@
     if (Compare.isOpen()) { Compare.close(); return; } // 두 AI 견주기 = 닫기만(대화는 계속)
     if (Keeps.close()) return;                         // 모아 둔 답
     if (Search.close()) return;                        // 지난 대화 검색 = 닫기만
+    if (!Settings.isOpen() && Find.close()) return;    // 대화 안에서 찾기 = 닫기만(중단 아님)
     if (DocView.escape()) return;                      // 슬라이드 전체 화면 = Esc 로 닫기만(작업 중단 아님, P18 2026-11-24)
     if (RowMenu.close()) return;                       // 줄 메뉴(⋯)가 떠 있으면 Esc = 메뉴만 닫기(P18 2026-11-19)
     if (TeamPop.close()) return;                       // 「계정 공유」 작은 창이 떠 있으면 Esc = 창만 닫기(P18 2026-11-20)
@@ -1042,7 +1043,7 @@
   Settings.init({ liveCount: () => liveSessions().length, sessionCount: () => sessions.length, onShow: () => closeDrawer() }); // 서랍은 한 번에 하나 — 설정을 열면 대시보드·모듈 서랍은 닫는다
   // ---------- 작업 완료 알림(app/notify.js, 2026-09-11): 데몬 status(done) → 오른쪽 아래 작은 알림(+창이 뒤면 OS 알림). 누르면 그 세션으로. ----------
   MemGauge.init({ notify: (n) => Notify.push(n), pick: (id) => { if (sessions.some(s => s.id === id)) select(id); } }); // 메모리 계기판(v2.78)
-  Notify.init({ onPick: (id) => { if (String(id).startsWith('mod:')) { openModule(String(id).split(':')[1]); return; } if (sessions.some(s => s.id === id)) select(id); }, current: () => current, enabled: () => Settings.get().notifyDone !== false, osEnabled: () => Settings.get().notifyOs !== false });
+  Notify.init({ onPick: (id) => { if (String(id).startsWith('mod:')) { openModule(String(id).split(':')[1]); return; } if (sessions.some(s => s.id === id)) select(id); }, current: () => current, enabled: () => Settings.get().notifyDone !== false, osEnabled: () => Settings.get().notifyOs !== false, quiet: () => Settings.get(), known: (id) => sessions.some(s => s.id === id) });
   // ---------- 보조 작업(서브에이전트) 칩·서랍(app/subagents.js, 2026-09-11): 목록이 바뀌면 작업목록의 ⁺N을 다시 그린다 ----------
   // v2.40: 실행 중인 보조 수가 바뀌면 겉보기 상태(보조 작업 중)도 바뀌고, 보류해 둔 완료 알림의 해소 여부를 Notify가 판단한다.
   Approval.init({ send, current: () => current, onTerm: () => setMode('term') }); // 확인 카드(v2.43)
@@ -1067,7 +1068,9 @@
     revealTo = i != null ? { id, i } : null; select(id);
   };
   Search.init({ headers: () => Profile.headers(), onPick: openAt });
-  Transcript.useStar((it) => Keeps.star(it)); // 모아 둔 답(P18 2026-12-16 7차)
+  Speak.init({ current: () => current }); // 답 읽어 주기(9차)
+  Find.init({ current: () => current, can: () => !!current && mode === 'chat' && ![Dialog, Settings, Search, Keeps, Palette, Compare, Tutorial, FolderPicker].some((x) => x.isOpen()) }); // 대화 안에서 찾기(9차)
+  Transcript.useStar((it) => Speak.btn(it) + Keeps.star(it)); // 모아 둔 답(P18 2026-12-16 7차)
   Keeps.init({ headers: () => Profile.headers(), current: () => (cur() && !cur().locked ? cur() : null), sessions: () => sessions, go: openAt });
   document.addEventListener('iris:dash', () => toggleDash(true));
   // 두 AI 견주기 · 빠른 찾기 · 새로운 점(P18 2026-11-25 4차)
@@ -1089,6 +1092,9 @@
     actions: () => [
       { name: '새 대화', key: 'Ctrl+N', words: '새 세션 요청', run: () => { goHome(); FolderPicker.show(); } },
       { name: '지난 대화 검색', key: 'Ctrl+Shift+F', words: '찾기 기록', run: () => Search.open() },
+      { name: '대화 안에서 찾기', key: 'Ctrl+F', words: '이 대화 낱말 검색', when: () => !!cur(), run: () => { setMode('chat'); Find.open(); } },
+      { name: '내 질문으로 가기', words: '보낸 요청 목록 점프', when: () => !!cur(), run: () => { setMode('chat'); Find.open(true); } },
+      { name: '방해 금지 시간', words: '알림 끄기 조용히 소리 밤', run: () => Settings.show('notify') },
       { name: '모아 둔 답', words: '별 즐겨찾기 스크랩 보관 중요한', run: () => Keeps.open() },
       { name: '두 AI 견주기', words: '비교 나란히 클로드 코덱스', run: () => Compare.open(ta.value.trim()) },
       { name: '지금 백업하기', words: '자동 백업 USB 보관 되살리기 복원', run: () => Settings.show('move') },
@@ -1111,7 +1117,7 @@
   Canvas.init({ composer: $('#composer-text') }); // 캔버스(P18) — AI 가 만드는 파일을 대화 옆에서 실시간으로
   // 개인 공간(P18): 잠긴 세션은 목록에서 빼고 개수만 칩에. 공간이 바뀌면 통로에 새 열쇠를 알리고, 지금 보던 세션이 남의 것이 되면 홈으로.
   function visibleOnly(list) { const all = Array.isArray(list) ? list : []; const vis = all.filter((s) => !s.locked); try { Profile.setLockedCount(all.length - vis.length); } catch {} return vis; }
-  Profile.init({ onChange: () => { send({ type: 'profile', token: Profile.token() }); if (current && current !== 'preview') goHome(); Keeps.reset(); render(); } });
+  Profile.init({ onChange: () => { send({ type: 'profile', token: Profile.token() }); if (current && current !== 'preview') goHome(); Speak.stop(); Keeps.reset(); render(); } });
   SubPanel.init({ send, current: () => current, onChange: (id) => { render(); if (id) Notify.onSubs(id, liveN(id), SubPanel.list(id).length, sessions.find(x => x.id === id)); } });
 
   // ---------- 각인(2026-09-10): 첫 실행 1회 `by SEJUN HAM` + 워드마크 두 번 클릭(Ctrl+Alt+I) = 별이 SEJUN HAM 으로 모임 ----------

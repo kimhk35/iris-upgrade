@@ -89,3 +89,4 @@ IRIS의 얼굴 — 클로드코드·코덱스 세션 여러 개를 한 창에 �
 
 - [R-018] CLI 입력창에 node-pty로 글을 붙여넣은 뒤 Enter는 고정 지연으로 치지 말고, 화면 출력이 잠잠해진 뒤 치고 1.2초 뒤 글이 입력창에 남아 있으면 Enter를 재시도한다(코덱스는 마지막 글자 뒤 120ms 안의 Enter를 줄바꿈으로 삼킴) — 구현·로그 확인법은 sessions.mjs send()와 docs/구현계획.md v2.23. (근거 기록: 2026-09-09-004, 2026-09-10-012)
 <!-- self-improve:end -->
+- **고도화 9차**(P18, 2026-12-17, 편의 기능): ① 대화 안에서 찾기 = `app/find.js`(Ctrl+F). 글 DOM 을 바꾸지 않고 CSS 하이라이트로 칠한다. `Transcript.showAll`·`questions`. ② 읽어 주기 = `app/speak.js`. **`localService` 목소리만**(온라인 목소리는 글이 밖으로 나감). Esc 로 끄지 않는다(Esc = AI 중단). ③ 방해 금지 = `app/notify.js` `isQuiet` 한 곳. 저절로 뜨는 새 알림은 `external` 이나 `push({ auto: true })` 로 띄워야 방해 금지를 지킨다. 모아 둔 것은 메모리에만. 검사 = `npm run verify:round9`.
