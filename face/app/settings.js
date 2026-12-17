@@ -8,7 +8,7 @@ window.Settings = (() => {
   const BRAND = { name: 'IRIS', mark: 'cube', font: 'segoe-script', markSpeed: 2 }; // 고정 정체성 — 설정에서 바꿀 수 없다
   // 권한 기본값(2026-09-14 사용자 결정): 새 설치는 처음부터 최대 권한 — Claude 「전부 허용」, Codex 「묻지 않음」+「전체 접근」. 저장된 설정이 있으면 그 값이 우선.
   // intro = 켤 때마다 시작 인트로(P18, 2026-11-10 사용자 결정) · math = 수학 무대 값(속도·수식 표시·무대별 모양 값 — 표는 stars.js IRIS_MATH)
-  const DEF = { theme: 'indigo', stage: 'sphere', density: 1, pauseWhenDim: true, intro: true, sharePeople: 1, shareStop: true, privacyCheck: true, docVersions: true, fontScale: 100, railGroup: '', math: { speed: 1, formula: true, params: {} }, permission: 'bypassPermissions', approval: 'never', sandbox: 'danger-full-access', notifyDone: true, notifyOs: true, quietOn: false, quietFrom: '22:00', quietTo: '07:00', quietAsk: false }; // pauseWhenDim 기본 켬(2026-09-12 발열 사건): 저장된 설정이 있으면 그 값이 우선
+  const DEF = { theme: 'indigo', stage: 'sphere', density: 1, pauseWhenDim: true, intro: true, sharePeople: 1, shareStop: true, privacyCheck: true, docVersions: true, fontScale: 100, railGroup: '', math: { speed: 1, formula: true, params: {} }, permission: 'bypassPermissions', approval: 'never', sandbox: 'danger-full-access', notifyDone: true, notifyOs: true, quietOn: false, quietFrom: '22:00', quietTo: '07:00', quietAsk: false, dayNight: false, dayFrom: '07:00', nightFrom: '19:00', dayTheme: 'paper', nightTheme: 'indigo' }; // pauseWhenDim 기본 켬(2026-09-12 발열 사건): 저장된 설정이 있으면 그 값이 우선
   let cfg = { ...DEF }, health = null, open = false, themeKeys = new Set(), agents = null, previews = [], opts = {};
   const destroyPreviews = () => { for (const p of previews) { try { p.destroy(); } catch {} } previews = []; };
 
@@ -17,9 +17,20 @@ window.Settings = (() => {
   async function pullServer() { try { const r = await fetch('/api/settings'); const s = await r.json(); if (s && s.updatedAt) { const local = JSON.parse(localStorage.getItem('iris.settings') || '{}'); if (!local.updatedAt || s.updatedAt > local.updatedAt) cfg = { ...DEF, ...s }; } } catch {} }
   function save() { cfg.updatedAt = new Date().toISOString(); try { localStorage.setItem('iris.settings', JSON.stringify(cfg)); } catch {} fetch('/api/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cfg) }).catch(() => {}); }
 
+  // ---- 낮과 밤 테마(P18 10차 5번): 시각 판정은 방해 금지와 같은 함수. 두 시각이 같으면 고른 테마 하나를 쓴다 ----
+  const dnOn = () => cfg.dayNight && cfg.dayFrom !== cfg.nightFrom;
+  const isDay = () => Notify.isQuiet({ quietOn: true, quietFrom: cfg.dayFrom, quietTo: cfg.nightFrom });
+  const themeId = () => !dnOn() ? cfg.theme : isDay() ? cfg.dayTheme : cfg.nightTheme;
+  function themeTick() { if (document.documentElement.dataset.irisTheme !== themeId()) { applyTheme(); if (open) renderPanel(); } }
+  function renderDayNight() {
+    $('#st-daynight').checked = !!cfg.dayNight;
+    for (const [id, v] of [['#st-day-from', cfg.dayFrom], ['#st-night-from', cfg.nightFrom]]) { const el = $(id); el.disabled = !cfg.dayNight; if (document.activeElement !== el) el.value = v; }
+    for (const [id, v] of [['#st-day-theme', cfg.dayTheme], ['#st-night-theme', cfg.nightTheme]]) { const el = $(id); if (!el.options.length) el.innerHTML = R.THEMES.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join(''); el.disabled = !cfg.dayNight; el.value = v; }
+  }
+
   // ---- 적용 ----
   function applyTheme() {
-    const th = R.THEMES.find(t => t.id === cfg.theme) || R.THEMES[0]; const root = document.documentElement.style;
+    const th = R.THEMES.find(t => t.id === themeId()) || R.THEMES[0]; const root = document.documentElement.style;
     for (const k of themeKeys) root.removeProperty(k); themeKeys = new Set();
     for (const [k, v] of Object.entries(th.vars)) { root.setProperty(k, v); themeKeys.add(k); }
     document.documentElement.dataset.irisTheme = th.id; // data-theme 는 패널의 클릭 위임 선택자와 겹치므로 쓰지 않는다
@@ -122,7 +133,7 @@ window.Settings = (() => {
   // ---- 패널 ----
   function renderPanel() {
     // 테마 = 작은 견본(바탕 | 면 대각선 + 강조색 점, v2.87)
-    $('#st-themes').innerHTML = R.THEMES.map(t => `<button class="st-theme${t.id === cfg.theme ? ' cur' : ''}" data-theme="${t.id}" title="${esc(t.name)}"><i style="--th-b:${t.vars['--base']};--th-s:${t.vars['--surface']};--th-a:${t.vars['--iris']}"></i><span>${esc(t.name)}</span></button>`).join('');
+    $('#st-themes').innerHTML = R.THEMES.map(t => `<button class="st-theme${t.id === themeId() ? ' cur' : ''}" data-theme="${t.id}" title="${esc(t.name)}"><i style="--th-b:${t.vars['--base']};--th-s:${t.vars['--surface']};--th-a:${t.vars['--iris']}"></i><span>${esc(t.name)}</span></button>`).join('');
     // 중앙 애니메이션: 카드마다 작은 캔버스에서 실제로 돌려 보여 준다(패널을 닫거나 다른 묶음으로 가면 정리)
     destroyPreviews();
     // 별 묶음 · 수학 묶음 두 줄(P18). 「없음」은 별 줄 끝에.
@@ -140,7 +151,7 @@ window.Settings = (() => {
     $('#st-root').textContent = health?.root || '';
     // 알림(2026-09-11): 작업 완료 알림 켬/끔 · 창이 뒤에 있을 때 OS 알림
     $('#st-notify').checked = cfg.notifyDone !== false; $('#st-notify-os').checked = cfg.notifyOs !== false; $('#st-notify-os').disabled = cfg.notifyDone === false;
-    renderQuiet();
+    renderQuiet(); renderDayNight();
     // 끊긴 세션 이어 열기(autoResume, 기본 켬): 데몬 환경 변수 IRIS_FACE_AUTO_RESUME 가 있으면 그 값이 이기므로 스위치를 잠그고 까닭을 보인다
     const arEnv = health?.autoResume?.source === 'env';
     $('#st-autoresume').checked = arEnv ? !!health.autoResume.enabled : cfg.autoResume !== false;
@@ -168,7 +179,7 @@ window.Settings = (() => {
   // 미리보기 캔버스는 「디자인」 묶음이 보일 때만 돌린다(다른 묶음에서 숨은 캔버스 11개가 GPU 를 쓰지 않게)
   function startPreviews() {
     destroyPreviews(); if (!open || pane !== 'design') return;
-    const th = R.THEMES.find(t => t.id === cfg.theme) || R.THEMES[0]; const colors = { a: th.vars['--star-a'], b: th.vars['--star-b'], c: th.vars['--star-c'], glow: th.vars['--glow'] };
+    const th = R.THEMES.find(t => t.id === themeId()) || R.THEMES[0]; const colors = { a: th.vars['--star-a'], b: th.vars['--star-b'], c: th.vars['--star-c'], glow: th.vars['--glow'] };
     for (const c of $('#st-stages').querySelectorAll('canvas.stage-pv')) { const e = IrisStars.preview(c, { style: c.dataset.pv, colors, math: cfg.math }); previews.push({ style: c.dataset.pv, engine: e, destroy: () => e.destroy() }); }
   }
   function showPane(p) {
@@ -186,7 +197,7 @@ window.Settings = (() => {
   /** 목차 아래 작은 글씨 = 지금 값 한 줄, 노란·빨간 숫자 = 갱신이 필요한 로그인 열쇠, 청보라 = 새 판. */
   function renderNav() {
     const set = (id, t) => { const el = $(id); if (el) { el.textContent = t; el.title = t; } };
-    const th = R.THEMES.find(t => t.id === cfg.theme) || R.THEMES[0], st = R.STAGES.find(s => s.id === cfg.stage) || R.STAGES[0];
+    const th = R.THEMES.find(t => t.id === themeId()) || R.THEMES[0], st = R.STAGES.find(s => s.id === cfg.stage) || R.STAGES[0];
     set('#st-sum-design', `${th.name} · ${st.name}`);
     set('#st-sum-session', `Claude ${optText('#st-perm')} · Codex ${optText('#st-approval')}`);
     set('#st-sum-ontology', '역할 캐릭터 · 폴더 나무');
@@ -554,7 +565,7 @@ window.Settings = (() => {
     for (const el of document.querySelectorAll('#st-nav .st-nav-i')) el.title = el.querySelector('.st-nav-t').firstChild.textContent.trim(); // 좁은 창(아이콘만)에서도 이름이 보이게
     $('#st-nav').addEventListener('click', (e) => { const b = e.target.closest('.st-nav-i[data-pane]'); if (b) showPane(b.dataset.pane); });
     $('#settings').addEventListener('click', (e) => {
-      const t = e.target.closest('#st-themes [data-theme]'); if (t) return pick({ theme: t.dataset.theme });
+      const t = e.target.closest('#st-themes [data-theme]'); if (t) return pick(dnOn() ? { [isDay() ? 'dayTheme' : 'nightTheme']: t.dataset.theme } : { theme: t.dataset.theme });
       const s = e.target.closest('#st-stages [data-stage]'); if (s) return pick({ stage: s.dataset.stage });
     });
     $('#st-density').addEventListener('input', (e) => { cfg.density = Number(e.target.value); $('#st-density-v').textContent = Math.round(cfg.density * 100) + '%'; applyStage(); });
@@ -581,6 +592,9 @@ window.Settings = (() => {
     $('#st-autoresume').addEventListener('change', (e) => pick({ autoResume: e.target.checked }));
     $('#st-notify').addEventListener('change', (e) => pick({ notifyDone: e.target.checked }));
     $('#st-notify-os').addEventListener('change', (e) => { if (e.target.checked) Notify.requestOs(); pick({ notifyOs: e.target.checked }); });
+    $('#st-daynight').addEventListener('change', (e) => pick({ dayNight: e.target.checked }));
+    for (const [id, k] of [['#st-day-from', 'dayFrom'], ['#st-night-from', 'nightFrom'], ['#st-day-theme', 'dayTheme'], ['#st-night-theme', 'nightTheme']]) { $(id).addEventListener('change', (e) => { if (e.target.value) pick({ [k]: e.target.value }); }); $(id).addEventListener('blur', renderDayNight); }
+    setInterval(themeTick, 20000);
     $('#st-quiet').addEventListener('change', (e) => { pick({ quietOn: e.target.checked }); Notify.release(); });
     $('#st-quiet-ask').addEventListener('change', (e) => pick({ quietAsk: e.target.checked }));
     for (const [id, k] of [['#st-quiet-from', 'quietFrom'], ['#st-quiet-to', 'quietTo']]) { $(id).addEventListener('change', (e) => { if (e.target.value) { pick({ [k]: e.target.value }); Notify.release(); } }); $(id).addEventListener('blur', renderQuiet); }

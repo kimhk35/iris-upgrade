@@ -458,6 +458,12 @@ export class SessionManager {
     this.live.delete(id); this.sessions.delete(id); this.save(); this.hooks.onList?.();
     return rec;
   }
+  /** 지운 카드 되살리기(trash.mjs, P18 10차) → 새 id. 같은 대화가 이미 있으면 그 카드의 id */
+  restore(card) {
+    const same = () => [...this.sessions.values()].find((r) => r.agent === card.agent && r.sessionId === card.sessionId);
+    if (same()) return same().id;
+    this.adopt(card); const rec = same(); rec.resumeCmd = card.resumeCmd || ''; this.save(); this.hooks.onList?.(); return rec.id;
+  }
   /** CLI 만 끝내고 카드는 남긴다(마무리 자동 실행, v2.60): 뒤에 resume() 으로 같은 카드에서 --resume. 자기 자식 PID 하나만 끝낸다. */
   pause(id) {
     const rec = this.sessions.get(id); if (!rec) throw new Error(`no session: ${id}`);

@@ -11,6 +11,10 @@ function createTranscript() {
   let turn = null; // 진행 중인 차례 { el, steps, stepsList, live, answer, count, chips }
   // 보조 작업 칩(2026-09-11): subsList = 데몬이 준 이 세션의 보조 목록 · callTurn = 부모 Agent 호출 id → 그 차례의 칩 상자 · lastChips = 가장 최근 칩 상자(연결 못 한 보조가 놓일 곳)
   let subsList = [], subPick = null, subActive = null, callTurn = new Map(), lastChips = null;
+  let tail = null, fresh = 0; // 맨 아래로 단추(P18 10차): tail({ low, fresh }) · fresh = 위쪽을 읽는 동안 온 답 수
+  const answers = () => root.querySelectorAll('.msg.assistant').length;
+  const tellTail = () => { if (followBottom) fresh = 0; tail?.({ low: followBottom, fresh, gap: root.scrollHeight - root.scrollTop - root.clientHeight }); };
+  const toBottom = () => { if (!root) return; root.scrollTop = root.scrollHeight; followBottom = true; tellTail(); };
   let starHtml = null; // 답 아래 별(app/keeps.js) — 메인 대화에만
   let lastNotice = null; // 합칠 수 있는 직전 작업 알림 줄(v2.79)
   // 요청·명령·알림이 아닌 항목 = 모델이 실제로 응답했다는 신호(첫 답변 도착 판정용). 알림은 응답이 아니다(v2.79).
@@ -159,15 +163,34 @@ function createTranscript() {
   /** innerHTML로 만든 버튼에 원문을 붙인다(속성이 아니라 객체 속성으로 — 긴 본문도 DOM을 무겁게 하지 않는다). */
   const bindCopy = (el, text) => { const b = el.querySelector('[data-copy]'); if (b) b._copyText = text; return el; };
   async function copyText(btn) {
-    const text = btn._copyText ?? ''; let ok = false;
-    try { await navigator.clipboard.writeText(text); ok = true; }
+    const text = btn._copyText ?? ''; let ok = false; const tip = btn._tip ??= btn.title;
+    try { if (btn._copyHtml) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([btn._copyHtml], { type: 'text/html' }) })]); else await navigator.clipboard.writeText(text); ok = true; }
     catch { // 클립보드 API가 막힌 환경(권한·비보안 컨텍스트)에서는 옛 방식으로 한 번 더
       const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
       document.body.appendChild(ta); ta.select(); try { ok = document.execCommand('copy'); } catch { ok = false; } ta.remove();
     }
     btn.classList.toggle('done', ok); btn.classList.toggle('fail', !ok);
     btn.innerHTML = ok ? CHECK_SVG : COPY_SVG; btn.title = ok ? '복사됨' : '복사 실패';
-    clearTimeout(btn._t); btn._t = setTimeout(() => { btn.classList.remove('done', 'fail'); btn.innerHTML = COPY_SVG; btn.title = '내용 복사'; }, 1500);
+    clearTimeout(btn._t); btn._t = setTimeout(() => { btn.classList.remove('done', 'fail'); btn.innerHTML = COPY_SVG; btn.title = tip; }, 1500);
+  }
+
+  // ---- 코드·표만 복사(P18 10차 2번): 단추는 그림만(글자를 넣으면 대화 안 찾기에 걸린다). 표 = 칸이 나뉘는 표(html) + 탭 글 ----
+  function blocks(el) {
+    for (const b of el.querySelectorAll('.bubble pre, .bubble table, .step-text pre, .step-text table')) {
+      const w = document.createElement('div'); w.className = 'blk'; const t = b.tagName === 'TABLE' ? '표 복사' : '코드 복사';
+      b.replaceWith(w); w.innerHTML = `<button type="button" class="copy-btn blk-btn" data-blk title="${t}" aria-label="${t}">${COPY_SVG}</button>`; w.prepend(b);
+    }
+    return el;
+  }
+  const cellText = (s) => /[\t\n"]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  function copyBlock(btn) {
+    const b = btn.parentElement.firstElementChild;
+    if (b.tagName === 'TABLE') {
+      const rows = [...b.rows].map((r) => [...r.cells].map((c) => ({ h: c.tagName === 'TH', t: c.innerText.trim() })));
+      btn._copyText = rows.map((r) => r.map((c) => cellText(c.t)).join('\t')).join('\n');
+      btn._copyHtml = `<table border="1">${rows.map((r) => `<tr>${r.map((c) => `<t${c.h ? 'h' : 'd'}>${esc(c.t).replace(/\n/g, '<br>')}</t${c.h ? 'h' : 'd'}>`).join('')}</tr>`).join('')}</table>`;
+    } else btn._copyText = b.textContent;
+    copyText(btn);
   }
 
   // ---- 노드 ----
@@ -177,7 +200,7 @@ function createTranscript() {
     const att = cls === 'user' ? text.match(/\n\n\[첨부 파일\]\n([\s\S]+)$/) : null;
     const body = att ? text.slice(0, att.index) : text;
     el.innerHTML = `<div class="bubble">${md(body)}${att ? `<div class="attach-block">${att[1].split('\n').filter(Boolean).map(p => /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(p) ? `<img src="${fileUrl(p.trim())}" alt="" class="attach-thumb">` : `<code>${esc(p)}</code>`).join('')}</div>` : ''}</div>${embedsFor(body)}<span class="ts">${it.policy ? '<span class="pill">도구 세트 안내 포함</span> ' : ''}${timeOf(it.t)}${cls === 'assistant' && starHtml ? starHtml(it) : ''}${copyBtnHtml()}</span>`;
-    return bindCopy(el, body); // 요청문은 내가 쓴 글만(첨부 목록 제외), 답변은 전문
+    blocks(el); return bindCopy(el, body); // 요청문은 내가 쓴 글만(첨부 목록 제외), 답변은 전문
   }
   function stepNode(it) {
     const el = document.createElement('div'); el.className = `step ${it.kind}`;
@@ -186,7 +209,7 @@ function createTranscript() {
       case 'tool': el.innerHTML = `<div class="step-line">⚙ <b>${esc(it.name)}</b> <span class="tool-detail">${esc(it.detail || '')}</span></div>`; break;
       case 'tool_result': { const { head, rest } = lineCap(it.text); el.innerHTML = `<pre class="result${it.error ? ' err' : ''}">${esc(head)}</pre>${rest ? `<details class="more"><summary>더 보기 (${rest.split('\n').length}줄)</summary><pre class="result">${esc(rest)}</pre></details>` : ''}${embedsFor(it.text)}`; break; }
       case 'subagent': el.innerHTML = `<div class="step-line">↳ 보조 작업 ${it.n}개${it.detail ? ' · ' + esc(it.detail) : ''}</div>`; break;
-      case 'assistant': el.innerHTML = `<div class="step-text">${md(it.text)}</div>${embedsFor(it.text)}<span class="ts">${copyBtnHtml()}</span>`; bindCopy(el, it.text); break;
+      case 'assistant': el.innerHTML = `<div class="step-text">${md(it.text)}</div>${embedsFor(it.text)}<span class="ts">${copyBtnHtml()}</span>`; bindCopy(el, it.text); blocks(el); break;
       case 'ask': el.innerHTML = `<div class="card-ask">⚠ 답이 필요합니다 — <b>터미널에서 답해 주세요</b> (Ctrl+T)<div class="q">${md(it.text)}</div></div>`; break;
       default: return null;
     }
@@ -323,12 +346,13 @@ function createTranscript() {
   // ---- 공개 API ----
   function mount(el) {
     root = el;
-    root.addEventListener('scroll', () => { followBottom = root.scrollTop + root.clientHeight >= root.scrollHeight - 40; if (root.scrollTop < 60) showMore(); });
+    root.addEventListener('scroll', () => { followBottom = root.scrollTop + root.clientHeight >= root.scrollHeight - 40; if (root.scrollTop < 60) showMore(); tellTail(); });
     // 새로 붙은 로컬 주소 자리표시자를 발견하는 즉시 생존 확인(innerHTML로 어디서 만들어지든 한 곳에서 처리).
     new MutationObserver((muts) => { for (const m of muts) for (const n of m.addedNodes) { if (n.nodeType !== 1) continue; if (n.matches?.('figure[data-probe]')) probeUrl(n); else probeAll(n); window.DocView?.watch(n); } })
       .observe(root, { childList: true, subtree: true });
     probeAll(root);
     root.addEventListener('click', (e) => {
+      const bk = e.target.closest('[data-blk]'); if (bk) { copyBlock(bk); return; }
       const c = e.target.closest('[data-copy]'); if (c) { copyText(c); return; }
       const rp = e.target.closest('[data-reprobe]'); if (rp) { const f = rp.closest('figure'); if (f) { f.dataset.probe = f.querySelector('code')?.textContent || ''; probeUrl(f); } return; }
       const b = e.target.closest('[data-open]'); if (b) { const v = b.dataset.open; window.open(/^https?:/.test(v) ? v : fileUrl(v), '_blank'); }
@@ -347,7 +371,7 @@ function createTranscript() {
       n.textContent = `열기 실패: ${err.message}`; setTimeout(() => n.remove(), 6000);
     } finally { btn.disabled = false; }
   }
-  function clear() { items = []; shown = 0; unknownCount = 0; turn = null; lastNotice = null; primed = null; opening = false; clearTimeout(pending?.timer); pending = null; awaiting = false; callTurn = new Map(); lastChips = null; if (root) root.innerHTML = ''; }
+  function clear() { items = []; shown = 0; unknownCount = 0; turn = null; lastNotice = null; primed = null; opening = false; clearTimeout(pending?.timer); pending = null; awaiting = false; callTurn = new Map(); lastChips = null; followBottom = true; if (root) { root.innerHTML = ''; tellTail(); } }
   /** 새 세션 직후: 기록파일이 아직 없어도 내 요청문과 "세션 여는 중" 표시를 바로 그린다. 실제 기록이 오면 자연히 대체된다. */
   function prime(text) {
     clear(); primed = text; opening = true;
@@ -395,6 +419,7 @@ function createTranscript() {
   }
   function append(more, meta) {
     if (!more?.length) return;
+    const had = answers();
     if (primed) { const wasOpening = opening; clear(); opening = wasOpening; } // 진짜 기록이 도착 — 미리 그린 요청문은 치운다(중복 방지). "여는 중" 상태는 첫 답변 항목이 올 때까지 유지
     if (pending && more.some(it => it.kind === 'user')) dropPending(); // 기록의 요청문이 왔다 — 미리 그린 이어가기 요청문을 치우고 실제 기록으로 그린다
     items.push(...more); for (const it of more) place(it);
@@ -402,7 +427,8 @@ function createTranscript() {
     if (awaiting && !pending && more.some(isReply)) awaiting = false; // 첫 응답 항목 도착
     shown += more.length; unknownBanner(meta);
     ensureLive(); applySubs();
-    if (followBottom) root.scrollTop = root.scrollHeight;
+    if (followBottom) root.scrollTop = root.scrollHeight; else fresh = Math.max(0, fresh + answers() - had);
+    tellTail();
   }
   function showMore() {
     if (shown >= items.length) return;
@@ -445,7 +471,7 @@ function createTranscript() {
     if (b) { turn.steps.classList.remove('settled'); if (turn.count === 0 || activity) { turn.steps.hidden = false; showLive(liveText()); } }
     else { settleTurn(); if (turn.count === 0) turn.steps.hidden = true; }
   }
-  return { useStar: (f) => { starHtml = f; }, mount, render, append, reveal, showAll, questions, clear, prime, pend, md, setBusy, setSubagents, markSub, tick };
+  return { useStar: (f) => { starHtml = f; }, useTail: (f) => { tail = f; }, toBottom, mount, render, append, reveal, showAll, questions, clear, prime, pend, md, setBusy, setSubagents, markSub, tick };
 }
 // ---- 보조 작업 칩·서랍이 함께 쓰는 표기(2026-09-11) ----
 const SUB_STATUS_KO = { running: '작업 중', done: '완료', quiet: '조용함' };

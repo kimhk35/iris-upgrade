@@ -344,15 +344,17 @@
     const msg = `「${name}」 대화를 목록에서 지울까요?${alive ? '\n지금 작업 중인 대화라 먼저 끕니다(이 대화의 프로그램만).' : ''}\n각 AI 의 원래 기록 파일은 남아 있어요.`;
     if (!(await Dialog.confirm(msg, { okLabel: '지우기', danger: true }))) return;
     try {
-      if (alive) await api('DELETE', `/api/sessions/${id}`); else await api('POST', `/api/sessions/${id}/forget`);
+      const j = alive ? await api('DELETE', `/api/sessions/${id}`) : await api('POST', `/api/sessions/${id}/forget`);
       sessions = sessions.filter(x => x.id !== id); if (current === id) goHome(); else render(); Drafts.forget(id);
+      Trash.offer([j.trash], `「${name}」 대화를 지웠어요`);
     } catch (e) { Dialog.alert('지우지 못했습니다: ' + e.message); }
   }
   async function cleanEnded() {
     const list = endedSessions(); if (!list.length) return;
     if (!(await Dialog.confirm(`끝난 대화 ${list.length}개를 목록에서 지울까요?\n고정한 대화와 작업 중인 대화는 남겨요. 각 AI 의 원래 기록 파일도 남아 있어요.`, { okLabel: `${list.length}개 지우기`, danger: true }))) return;
-    let fail = 0;
-    for (const s of list) { try { await api('POST', `/api/sessions/${s.id}/forget`); sessions = sessions.filter(x => x.id !== s.id); } catch { fail++; } }
+    let fail = 0; const bin = [];
+    for (const s of list) { try { const j = await api('POST', `/api/sessions/${s.id}/forget`); bin.push(j.trash); sessions = sessions.filter(x => x.id !== s.id); } catch { fail++; } }
+    Trash.offer(bin, `끝난 대화 ${bin.length}개를 지웠어요`);
     if (list.some(s => s.id === current) && !cur()) goHome(); else render();
     if (fail) Dialog.alert(`${fail}개는 지우지 못했습니다(그사이 다시 켜졌을 수 있어요).`);
   }
@@ -925,7 +927,7 @@
     const s = cur(); if (!s) return;
     const alive = !(s.status === 'dead' || s.status === 'exited');
     if (alive && !(await Dialog.confirm(`${shortPath(s.cwd)} 세션(${label(s)})을 종료할까요? PID ${s.pid} 트리만 종료됩니다.`, { okLabel: '종료', danger: true }))) return;
-    try { if (alive) await api('DELETE', `/api/sessions/${s.id}`); else await api('POST', `/api/sessions/${s.id}/forget`); goHome(); } catch (e) { Dialog.alert(e.message); }
+    try { const j = alive ? await api('DELETE', `/api/sessions/${s.id}`) : await api('POST', `/api/sessions/${s.id}/forget`); goHome(); Trash.offer([j.trash], `「${s.title || shortPath(s.cwd)}」 대화를 ${alive ? '끝내고 목록에서 지웠어요' : '지웠어요'}`); } catch (e) { Dialog.alert(e.message); }
   };
   $('#btn-forget').onclick = () => $('#btn-close').click();
   // 죽은 카드 그 자리에서 재개(v2.42): 데몬이 같은 세션 id로 --resume / codex resume 을 띄운다. 세션 id를 모르는 카드(첫 메시지 전)는 데몬이 400으로 거절.
@@ -1001,6 +1003,7 @@
   });
   let lastEscAt = 0;
   function onEscape() {
+    if (!Dialog.ownsEscape() && Zoom.close()) { lastEscAt = Date.now(); return; } // 크게 본 그림 = 닫기만(두 길로 온 같은 Esc 는 한 번으로)
     if (!Dialog.ownsEscape() && LocalSetup.close()) return;
     const now = Date.now(); if (now - lastEscAt < 300) return; lastEscAt = now;
     if (renaming) { renaming.cancel(); return; }      // 이름 고치는 중 Esc = 고치기 취소만(작업 중단 아님, v2.85)
@@ -1009,7 +1012,7 @@
     if (Templates.close() || ChatExport.close()) return; // 서식함 · 내보내기 작은 창
     if (Palette.close()) return;                       // 빠른 찾기(Ctrl+K)
     if (Compare.isOpen()) { Compare.close(); return; } // 두 AI 견주기 = 닫기만(대화는 계속)
-    if (Keeps.close()) return;                         // 모아 둔 답
+    if (Keeps.close() || Trash.close()) return;        // 모아 둔 답 · 최근 지운 대화
     if (Search.close()) return;                        // 지난 대화 검색 = 닫기만
     if (!Settings.isOpen() && Find.close()) return;    // 대화 안에서 찾기 = 닫기만(중단 아님)
     if (DocView.escape()) return;                      // 슬라이드 전체 화면 = Esc 로 닫기만(작업 중단 아님, P18 2026-11-24)
@@ -1068,8 +1071,10 @@
     revealTo = i != null ? { id, i } : null; select(id);
   };
   Search.init({ headers: () => Profile.headers(), onPick: openAt });
+  Transcript.useTail(({ low, fresh, gap }) => { const b = $('#jump'); b.hidden = low || (!fresh && gap < 160); b.classList.toggle('new', fresh > 0); b.textContent = fresh ? `새 답 ${fresh}개 ↓` : '맨 아래로 ↓'; }); $('#jump').onclick = () => { Transcript.toBottom(); ta.focus(); }; // 맨 아래로(10차)
+  Trash.init({ headers: () => Profile.headers(), onBack: async (sid) => { sessions = await api('GET', '/api/sessions'); render(); if (sid) select(sid); } }); // 지운 대화 되돌리기(10차)
   Speak.init({ current: () => current }); // 답 읽어 주기(9차)
-  Find.init({ current: () => current, can: () => !!current && mode === 'chat' && ![Dialog, Settings, Search, Keeps, Palette, Compare, Tutorial, FolderPicker].some((x) => x.isOpen()) }); // 대화 안에서 찾기(9차)
+  Find.init({ current: () => current, can: () => !!current && mode === 'chat' && ![Dialog, Zoom, Settings, Search, Keeps, Trash, Palette, Compare, Tutorial, FolderPicker].some((x) => x.isOpen()) }); // 대화 안에서 찾기(9차)
   Transcript.useStar((it) => Speak.btn(it) + Keeps.star(it)); // 모아 둔 답(P18 2026-12-16 7차)
   Keeps.init({ headers: () => Profile.headers(), current: () => (cur() && !cur().locked ? cur() : null), sessions: () => sessions, go: openAt });
   document.addEventListener('iris:dash', () => toggleDash(true));
@@ -1095,6 +1100,8 @@
       { name: '대화 안에서 찾기', key: 'Ctrl+F', words: '이 대화 낱말 검색', when: () => !!cur(), run: () => { setMode('chat'); Find.open(); } },
       { name: '내 질문으로 가기', words: '보낸 요청 목록 점프', when: () => !!cur(), run: () => { setMode('chat'); Find.open(true); } },
       { name: '방해 금지 시간', words: '알림 끄기 조용히 소리 밤', run: () => Settings.show('notify') },
+      { name: '최근 지운 대화', words: '휴지통 되살리기 되돌리기 복구 삭제', run: () => Trash.open() },
+      { name: '낮과 밤 테마', words: '밝은 어두운 자동 라이트 다크 모드', run: () => Settings.show('design') },
       { name: '모아 둔 답', words: '별 즐겨찾기 스크랩 보관 중요한', run: () => Keeps.open() },
       { name: '두 AI 견주기', words: '비교 나란히 클로드 코덱스', run: () => Compare.open(ta.value.trim()) },
       { name: '지금 백업하기', words: '자동 백업 USB 보관 되살리기 복원', run: () => Settings.show('move') },
@@ -1113,11 +1120,11 @@
       { name: '튜토리얼 다시 보기', words: '처음 배우기', run: () => Tutorial.open({ replay: true }) },
       { name: '글자 크게', key: 'Ctrl++', words: '확대', run: () => Settings.fontStep(10) }, { name: '글자 작게', key: 'Ctrl+-', words: '축소', run: () => Settings.fontStep(-10) },
     ] });
-  WhatsNew.init({ go: (g) => { if (g === 'palette') Palette.open(); else if (g === 'keeps') Keeps.open(); else if (g === 'local') openLocal(); else if (g === 'compare') Compare.open(); else if (g === 'health') { Settings.show('about'); Settings.healthCheck(); } else Settings.show(g); } });
+  WhatsNew.init({ go: (g) => { if (g === 'palette') Palette.open(); else if (g === 'keeps') Keeps.open(); else if (g === 'trash') Trash.open(); else if (g === 'local') openLocal(); else if (g === 'compare') Compare.open(); else if (g === 'health') { Settings.show('about'); Settings.healthCheck(); } else Settings.show(g); } });
   Canvas.init({ composer: $('#composer-text') }); // 캔버스(P18) — AI 가 만드는 파일을 대화 옆에서 실시간으로
   // 개인 공간(P18): 잠긴 세션은 목록에서 빼고 개수만 칩에. 공간이 바뀌면 통로에 새 열쇠를 알리고, 지금 보던 세션이 남의 것이 되면 홈으로.
   function visibleOnly(list) { const all = Array.isArray(list) ? list : []; const vis = all.filter((s) => !s.locked); try { Profile.setLockedCount(all.length - vis.length); } catch {} return vis; }
-  Profile.init({ onChange: () => { send({ type: 'profile', token: Profile.token() }); if (current && current !== 'preview') goHome(); Speak.stop(); Keeps.reset(); render(); } });
+  Profile.init({ onChange: () => { send({ type: 'profile', token: Profile.token() }); if (current && current !== 'preview') goHome(); Speak.stop(); Trash.close(); Keeps.reset(); render(); } });
   SubPanel.init({ send, current: () => current, onChange: (id) => { render(); if (id) Notify.onSubs(id, liveN(id), SubPanel.list(id).length, sessions.find(x => x.id === id)); } });
 
   // ---------- 각인(2026-09-10): 첫 실행 1회 `by SEJUN HAM` + 워드마크 두 번 클릭(Ctrl+Alt+I) = 별이 SEJUN HAM 으로 모임 ----------

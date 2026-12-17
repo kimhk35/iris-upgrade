@@ -36,6 +36,7 @@ import { McpKeys } from './mcpkeys.mjs';
 import { makePack, applyPack, badPassword } from './migrate.mjs';
 import { AutoBackup } from './autobackup.mjs';
 import { Keeps } from './keeps.mjs';
+import { Trash } from './trash.mjs';
 import * as recordAcl from './recordacl.mjs';
 import { Voice } from './voice.mjs';
 import { activeAgentsMap, sleepingAgents, agentStatus, setLocalCount, wake, SleepWatcher, KNOWN_AGENTS } from './wake.mjs';
@@ -164,6 +165,7 @@ if (process.env.IRIS_FACE_SCHEDULE !== '0') scheduler.start();
 const backup = new AutoBackup({ file: path.join(STATE, 'backup.json'), log: (m) => log(m), broadcast: (o) => broadcast(o), ...(process.env.IRIS_FACE_BACKUP_PLACE ? { letters: '', listPlaces: () => [{ kind: 'drive', dir: process.env.IRIS_FACE_BACKUP_PLACE, label: '시험 드라이브' }] } : {}),
   job: () => ({ root: WS_ROOT, stateDir: STATE, codexHome: CODEX_HOME, sessions: sm.list().filter((x) => canSee(x, null)) }) }); // 개인 공간 대화는 담지 않는다
 if (process.env.IRIS_FACE_SCHEDULE !== '0') backup.start();
+const trash = new Trash({ file: path.join(STATE, 'trash.json'), log: (m) => log(m) }); // 최근 지운 대화(10차)
 const keeps = new Keeps({ file: path.join(STATE, 'keeps.json') }); // 모아 둔 답(7차)
 /** 옮기기 묶음 · 자동 백업 풀기. 있던 것은 덮지 않는다. */
 function openPackNow(buf, password, owner) {
@@ -749,6 +751,15 @@ const server = http.createServer(async (req, res) => {
         }
       } catch (e) { return json(res, 400, { error: e.message }); }
     }
+    // ---- 최근 지운 대화(10차) ----
+    if (p.startsWith('/api/trash')) {
+      const owner = profileOf(req) || null;
+      try {
+        if (p === '/api/trash' && req.method === 'GET') return json(res, 200, { list: trash.list(owner) });
+        if (p === '/api/trash/restore' && req.method === 'POST') { const b = await readBody(req), sid = trash.restore(String(b.id || ''), owner, (card) => sm.restore(card)); log(`restore ${sid}`); broadcastSessions(); return json(res, 200, { ok: true, sid }); }
+        if (p === '/api/trash/empty' && req.method === 'POST') { trash.empty(owner); return json(res, 200, { ok: true }); }
+      } catch (e) { return json(res, 400, { error: e.message }); }
+    }
     // ---- 로컬 AI 추천·설치 ----
     if (req.method === 'GET' && p === '/api/localai') return json(res, 200, await localSetup.info());
     if (req.method === 'POST' && p === '/api/localai/cancel') return json(res, 200, { ok: localSetup.cancel() });
@@ -898,8 +909,8 @@ const server = http.createServer(async (req, res) => {
       }
       // 죽은 카드 그 자리에서 재개(화면 "여기서 재개" 버튼, 2026-09-11 v2.42). 살아 있는 세션이면 400.
       if (req.method === 'POST' && action === 'resume') { const b = await readBody(req); const rec = sm.resume(id, { prompt: String(b.text || '') }); log(`resume ${id} pid=${rec.pid} [${rec.cmdline}]`); broadcastSessions(); return json(res, 200, { ...rec }); }
-      if (req.method === 'POST' && action === 'forget') { sm.forget(id); log(`forget ${id}`); return json(res, 200, { ok: true }); }
-      if (req.method === 'DELETE' && !action) { const rec = sm.close(id); log(`close ${id} pid=${rec.pid}`); return json(res, 200, { ok: true }); }
+      if (req.method === 'POST' && action === 'forget') { const rec = sm.forget(id); log(`forget ${id}`); return json(res, 200, { ok: true, trash: trash.add(rec) }); }
+      if (req.method === 'DELETE' && !action) { const rec = sm.close(id); log(`close ${id} pid=${rec.pid}`); return json(res, 200, { ok: true, trash: trash.add(rec) }); }
     }
     // 전부 종료(v2.97): ?wait=1 이면 세션·MCP 정리와 확인이 끝난 뒤 보고를 돌려주고 내려간다(창 ×·⏻·트레이가 이 길).
     // wait 없이 부르면 옛날처럼 접수만 바로 답한다(버전 불일치 재시작 등 내부 호출 호환). 두 번 불러도 정리는 한 번만 돈다.
