@@ -1273,29 +1273,15 @@ button.tl-pill[aria-pressed="true"] { border-color: var(--iris); background: var
 .toast.wrap .toast-sub { white-space: normal; }
 body:has(#share-band:not([hidden])) .toasts { bottom: 170px; } /* 알림이 띠와 보내기 단추를 가리지 않게 */
 
-/* 학생 명단 · 여러 파일 맡기기 · 자동 백업(P18 2026-12-16 6차) */
-.pv-picks { max-height: 34vh; overflow-y: auto; } .pv-list li.pv-pick { grid-template-columns: minmax(0, 1fr) auto; } .pv-pick label { display: flex; gap: 9px; align-items: center; min-width: 0; cursor: pointer; } .pv-pick small { color: var(--ink-3); } .pv-pick mark { background: color-mix(in srgb, var(--iris) 26%, transparent); color: inherit; border-radius: 4px; padding: 0 2px; }
-.pv-given { display: flex; gap: 8px; align-items: center; margin: 12px 0 0; font-size: 13px; color: var(--ink-2); white-space: normal; cursor: pointer; } .pv-given[hidden] { display: none; }
-.bt-box { width: min(1080px, 100%); margin: 0 auto; } .bt-body { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px; } .bt-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; font-size: 12.5px; color: var(--ink-3); }
-.bt-file { position: relative; cursor: pointer; } .bt-file input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; font-size: 0; } .bt-file:focus-within { outline: 2px solid var(--iris); outline-offset: 2px; }
-.bt-files { max-height: 26vh; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 2px 14px; } .bt-files label { display: flex; gap: 8px; align-items: center; padding: 4px 0; font-size: 13px; min-width: 0; cursor: pointer; } .bt-files span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bt-ask, .ro-names { width: 100%; box-sizing: border-box; display: block; margin-top: 3px; } .bt-note { margin: 10px 0; padding: 10px 13px; border-radius: 9px; background: var(--raised); color: var(--ink-2); font-size: 13px; line-height: 1.6; } .bt-note[hidden] { display: none; } .bt-note.warn { background: color-mix(in srgb, #f2c879 13%, var(--surface)); color: var(--ink); }
-.bt-tbl { overflow-x: auto; } #bt-table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 1.6; } #bt-table[hidden] { display: none; } #bt-table th, #bt-table td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; white-space: pre-line; min-width: 90px; } #bt-table th { color: var(--ink-3); font-weight: 600; } #bt-table td:first-child { width: 190px; } #bt-table small { display: block; color: var(--ink-3); } #bt-table .dim { color: var(--ink-3); } #bt-table .bad { color: #f0788b; }
-.bt-foot { align-items: center; flex-wrap: wrap; } .st-grp .st-opt .bk-s { min-width: 110px; width: auto; margin: 0; } #ro-edit { padding: 4px 0 12px; } #ro-edit[hidden] { display: none; }
-#ro-clear, #bk-now { white-space: nowrap; flex: none; } #bk-time { color-scheme: dark light; } .bt-box { height: auto; max-height: 100%; align-self: center; } .bt-box .cmp-note { padding-left: 0; padding-right: 0; } .bt-box .tl-l { display: block; margin-top: 12px; }
-.bt-q { min-width: 0; resize: vertical; background: var(--base); color: var(--ink); border: 1px solid var(--line-2); border-radius: 10px; padding: 9px 12px; font: 14px/1.6 var(--sans); } .bt-q:focus { outline: none; border-color: var(--iris); }
+/* 자동 백업(P18 2026-12-16 6차) */
+.bt-note { margin: 10px 0; padding: 10px 13px; border-radius: 9px; background: var(--raised); color: var(--ink-2); font-size: 13px; line-height: 1.6; } .bt-note[hidden] { display: none; } .bt-note.warn { background: color-mix(in srgb, #f2c879 13%, var(--surface)); color: var(--ink); }
+.st-grp .st-opt .bk-s { min-width: 110px; width: auto; margin: 0; }
+#bk-now { white-space: nowrap; flex: none; } #bk-time { color-scheme: dark light; }
 
-/* 모아 둔 답(P18 2026-12-16 7차, app/keeps.js) · 예약 종류 */
+/* 모아 둔 답(P18 2026-12-16 7차, app/keeps.js) */
 .keep-btn svg path { fill: none; } .keep-btn[aria-pressed="true"] { color: var(--warn, #f2c879); opacity: 1; } .keep-btn[aria-pressed="true"] svg path { fill: currentColor; }
 .kp-h { display: flex; align-items: center; gap: 10px; padding: 12px 12px 0 16px; font-size: 15px; } .kp-h .srch-n { flex: 1; margin: 0; }
 .kp-i { display: flex; gap: 11px; padding: 11px 10px; } .kp-i + .kp-i { border-top: 1px solid var(--line); } .kp-i > input { flex: none; width: 17px; height: 17px; margin: 2px 0 0; accent-color: var(--iris); }
 .kp-b { min-width: 0; flex: 1; } .kp-b small { font-size: 12px; color: var(--ink-3); } .kp-b p { margin: 3px 0; font-size: 13.5px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; } .kp-full { font-size: 14px; line-height: 1.7; overflow-x: auto; overflow-wrap: anywhere; }
 .kp-act { display: flex; flex-wrap: wrap; gap: 4px; margin-left: -8px; } .kp-act .text-btn { font-size: 12.5px; }
 .kp-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-2); } .kp-foot label { display: flex; align-items: center; gap: 6px; } .kp-foot select { width: auto; margin: 0; }
-.sch-kind { margin: 0 0 10px; }
-
-/* 예약이 한 일(P18 2026-12-17 8차, app/schedruns.js) */
-.rail-title.has-new::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; background: var(--iris); vertical-align: middle; }
-.rn-flt { padding-top: 10px; } .rn-i { padding: 11px 12px; } .rn-i + .rn-i { border-top: 1px solid var(--line); } .rn-h { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; } .rn-h b { font-size: 14px; } .rn-h small { font-size: 12px; color: var(--ink-3); } .rn-i.new .rn-h::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--iris); }
-.rn-t { font-size: 12px; padding: 1px 8px; border-radius: 7px; background: var(--base); color: var(--ink-2); } .rn-t.ok { color: var(--ok); } .rn-t.warn { color: var(--warn, #f2c879); }
-.rn-i p { margin: 4px 0; font-size: 13.5px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; } .rn-note { margin: 0; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-3); }

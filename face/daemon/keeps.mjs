@@ -1,6 +1,5 @@
 // IRIS-Face · © 2026 Sejun Ham (함세준) · MIT · https://feynman520.github.io/card/#home
 // keeps.mjs — 모아 둔 답(P18 2026-12-16 7차 1번, 사용자 승인 = 글 전체를 따로 저장). 대화를 지워도 남고, 개인 공간마다 따로 본다.
-//   글은 AI 가 쓴 그대로(학생 이름표 [학생1001] 도 그대로) 두고, 원래 이름은 화면에서만 되돌린다.
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';

@@ -123,7 +123,6 @@ window.Canvas = (() => {
         <button type="button" class="cv-chip" data-cv="follow" title="가장 최근에 쓴 파일로 자동 이동">따라가기</button>
         <button type="button" class="cv-chip" data-cv="pick" title="미리보기에서 고칠 곳을 눌러 고릅니다(HTML)">고르기</button>
         <button type="button" class="cv-chip" data-cv="cmp" title="AI가 고치기 전 판과 견주고 되돌립니다" hidden>앞 판</button>
-        <button type="button" class="cv-chip" data-cv="names" title="[학생1001] 같은 이름표를 원래 이름으로 되돌린 사본을 같은 폴더에 만듭니다. 원본은 그대로예요" hidden>이름 되돌린 사본</button>
         <span class="mnu"><button type="button" class="icon-btn" data-mnu aria-haspopup="menu" aria-expanded="false" title="더 보기" aria-label="더 보기">⋯</button><div class="mnu-pop" role="menu" hidden><button type="button" class="mnu-i" role="menuitem" data-cv="app" title="이 PC의 프로그램(파워포인트·워드·한/글 등)으로 원본 열기" hidden>원본 열기</button><button type="button" class="mnu-i" role="menuitem" data-cv="pdf" title="글자를 긁어 복사하거나 인쇄할 때" hidden>PDF로 보기</button><button type="button" class="mnu-i" role="menuitem" data-cv="plain" hidden>원래 글자로 보기</button><button type="button" class="mnu-i" role="menuitem" data-cv="ext">새 창에서 열기</button></div></span>
         <button type="button" class="icon-btn" data-cv="close" title="닫기 (Ctrl+Shift+K)">✕</button></div>
       <div class="cv-tabs" role="tablist"></div>
@@ -142,7 +141,6 @@ window.Canvas = (() => {
       if (a === 'drop' && st?.cur) { st.files = st.files.filter((x) => x.path !== st.cur); st.cur = st.files[0]?.path || null; save(); return render(true); }
       if (a === 'plain' && st?.cur) { plain.has(st.cur) ? plain.delete(st.cur) : plain.add(st.cur); return render(true); }
       if (a === 'cmp' && st?.cur) return compare();
-      if (a === 'names' && st?.cur) return void nameCopy(st.cur);
       if (a === 'pdf' && st?.cur) { asPdf.has(st.cur) ? asPdf.delete(st.cur) : asPdf.add(st.cur); shown = null; return render(true); }
       if (a === 'app' && st?.cur) return void fetch('/api/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: st.cur }) });
       if (a === 'ask') return ask();
@@ -199,19 +197,7 @@ window.Canvas = (() => {
     if (inp.dataset.for && inp.dataset.for !== st.cur) { if (inp.dataset.auto && inp.value.startsWith(inp.dataset.auto)) inp.value = ''; delete inp.dataset.auto; delete inp.dataset.for; delete inp.dataset.unit; }
     inp.placeholder = kind === 'doc' ? (DocView.isSlides(st.cur) ? '슬라이드를 누르면 고칠 곳이 적혀요 · 직접 적어도 됩니다' : '고칠 곳을 누르면 몇 쪽인지 적혀요 · 직접 적어도 됩니다') : 'HTML 은 「고르기」를 켜고 미리보기를 누르세요 · 직접 적어도 됩니다';
     goLabel();
-    if (reload) { lastMtime = null; tries = 0; draw(); checkNames(st.cur); }
-  }
-  /** AI 가 만든 파일에 명단 학생의 이름표가 있으면 「이름 되돌린 사본」 단추(P18 2026-12-16) */
-  async function checkNames(p) {
-    const b = host.querySelector('[data-cv="names"]'); b.hidden = true; if (!p || !window.Roster?.count()) return;
-    try { const j = await (await fetch(`/api/roster/file?path=${encodeURIComponent(p)}`, { headers: Profile.headers() })).json(); if (p === S()?.cur && j.n) { b.hidden = false; b.textContent = `이름 되돌린 사본 ${j.n}`; } } catch {}
-  }
-  async function nameCopy(p) {
-    try {
-      const r = await fetch('/api/roster/file', { method: 'POST', headers: { 'content-type': 'application/json', ...Profile.headers() }, body: JSON.stringify({ path: p }) }); const j = await r.json(); if (!r.ok) throw new Error(j.error);
-      const yes = await Dialog.confirm(`이름 ${j.n}곳을 되돌린 사본을 같은 폴더에 만들었어요.\n${j.name}${j.left ? `\n\n${j.left}곳은 글자가 나뉘어 있어 바꾸지 못했어요. 파일에서 「학생」을 찾아 직접 고쳐 주세요.` : ''}\n\n이 사본에는 학생 이름이 들어 있어요.`, { okLabel: '열기', cancelLabel: '닫기' });
-      if (yes) await fetch('/api/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: j.path }) });
-    } catch (e) { Dialog.alert(e.message); }
+    if (reload) { lastMtime = null; tries = 0; draw(); }
   }
   const asPdf = new Set(); // 「PDF로 보기」를 켠 문서
   const keepY = new Map(); // HTML 경로 → 보던 자리(다시 그려도 그 자리)

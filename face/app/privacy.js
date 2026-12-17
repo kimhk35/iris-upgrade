@@ -1,7 +1,7 @@
 // IRIS-Face · © 2026 Sejun Ham (함세준) · MIT · https://feynman520.github.io/card/#home
 /* 보내기 전 개인정보 확인(P18 2026-11-24 사용자 선택 4번). 이 화면 안에서만 글자 모양으로 찾는다(바깥 전송·AI 호출 0).
    찾는 것 = 휴대전화 · 유선전화 · 주민(외국인)번호 · 학번+이름 · 학년 반 번호(이름) · 이메일. 막지 않는다 — 「가려서 보내기 / 그대로 보내기 / 취소」.
-   한계(설정에 적음): 첨부한 파일 속과 터미널 보기에서 직접 친 글은 보지 않는다. 이름만 적힌 글은 학생 명단(roster.js)에 있는 이름만 안다. */
+   한계(설정에 적음): 첨부한 파일 속과 터미널 보기에서 직접 친 글은 보지 않는다. 이름만 적힌 글은 알 수 없다. */
 (() => {
   const SUR = '김이박최정강조윤장임한오서신권황안송류유전홍고문양손배백허남심노하곽성차주우구민진나지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국어은편용';
   const NAME = `(?:[${SUR}][가-힣]{1,2}|(?:남궁|황보|제갈|선우|독고|사공)[가-힣]{1,2})`;
@@ -23,9 +23,6 @@
   // 파일 경로 속 글자는 바꾸면 파일을 못 찾는다 → 알려 주기만 하고 가리지 않는다
   const PATH = /(?:[A-Za-z]:[\\/]|\\\\)[^\r\n"'<>|?*]+?\.[A-Za-z0-9]{1,5}(?![A-Za-z0-9])/g;
 
-  let labelOf = (n) => (typeof window !== 'undefined' && window.Roster ? window.Roster.labelOf(n) : null); // 명단 학생이면 고정 이름표
-  const rosterHits = (text) => (typeof window !== 'undefined' && window.Roster ? window.Roster.find(text) : []);
-  const pathSpans = (s) => [...String(s).matchAll(PATH)].map((m) => [m.index, m.index + m[0].length]);
   /** 글 → 찾은 것들 [{ type, label, value, at, name?, to, inPath }] (앞에서부터, 겹치지 않게) */
   function scan(text, students = new Map()) {
     const s = String(text || ''); const found = [];
@@ -40,7 +37,7 @@
     }
     found.sort((a, b) => a.at - b.at);
     for (const f of found) {
-      if (f.type === 'student') { const k = f.name || f.value.replace(/\s/g, ''); if (!students.has(k)) students.set(k, labelOf(k) || `[학생${students.size + 1}]`); f.to = students.get(k); } else f.to = f.rule.mask(f);
+      if (f.type === 'student') { const k = f.name || f.value.replace(/\s/g, ''); if (!students.has(k)) students.set(k, `[학생${students.size + 1}]`); f.to = students.get(k); } else f.to = f.rule.mask(f);
       delete f.rule;
     }
     return found;
@@ -64,12 +61,6 @@
     const ns = [...students.keys()].filter((n) => /^[가-힣]{2,4}$/.test(n)); if (!ns.length) return [];
     return [...String(text).replace(PATH, ' ').matchAll(new RegExp(`(?<![가-힣])(${ns.sort((a, b) => b.length - a.length).join('|')})${TAIL}`, 'g'))].map((m) => m[1]);
   }
-  /** 번호 모양 + 명단 이름을 한 번에 가린다(첨부 · 내보내기 · 데몬의 여러 파일 맡기기). given = 성 없이 적힌 이름도. → { text, n } */
-  function hideAll(text, { students = new Map(), find = rosterHits, given = true, skip = null } = {}) {
-    const found = scan(text, students).filter((f) => !skip?.has(f.value)), hits = find(text).filter((h) => (h.sure || given) && !skip?.has(h.value) && free(h, found));
-    return { text: mask(text, [...found, ...hits], { students: skip ? new Map([...students].filter(([k]) => !skip.has(k))) : students }), n: found.length + hits.length };
-  }
-  const free = (h, list) => !list.some((f) => h.at < f.end && h.end > f.at);
   const allowed = new Set(); // 이 창에서 「그대로 보내기」를 고른 값은 다시 묻지 않는다
   /** 보내기 전 확인 → 보낼 글(가렸으면 바뀐 글) 또는 null(취소) */
   async function check(text) { const r = await checkAll(text, []); return r ? r.text : null; }
@@ -86,16 +77,10 @@
   /** 글 + 첨부({name,path}) 확인 → { text, paths } 또는 null(취소). 가리면 첨부는 글자만 뽑아 가린 사본으로 바꾼다(원본·다른 첨부는 그대로). */
   async function checkAll(text, files = []) {
     const students = new Map(); const found = scan(text, students).filter((f) => !allowed.has(f.value));
-    // 명단에 있는 이름(P18 2026-12-16): 확실한 이름은 이름마다 한 줄, 낱말일 수 있는 것은 나온 곳마다 한 줄 — 체크한 것만 가린다
-    const spans = pathSpans(text);
-    const ro = rosterHits(text).filter((h) => free(h, found)).map((h) => ({ ...h, inPath: spans.some(([a, b]) => h.at >= a && h.end <= b) })).filter((h) => !(h.sure && allowed.has(h.value)));
-    const picks = []; // [{ hits, on, sure }]
-    for (const h of ro.filter((x) => !x.inPath)) { const g = picks.find((p) => p.hits[0].value === h.value && (h.sure || picks.length > 40)); if (g) g.hits.push(h); else picks.push({ hits: [h], sure: h.sure, on: h.sure }); }
-    const docs = []; const texts = []; let given = true;
+    const docs = []; const texts = [];
     for (const f of files) {
       if (allowed.has(`file:${f.path}`)) continue;
-      const t = await fileText(f.path); const hits = t.kind === 'text' ? scan(t.text, students) : [], names = t.kind === 'text' ? rosterHits(t.text).filter((h) => free(h, hits)) : [];
-      if (names.length) { for (const h of names) hits.push({ label: h.sure ? '이름' : '성 없이 적힌 이름', maybe: !h.sure }); }
+      const t = await fileText(f.path); const hits = t.kind === 'text' ? scan(t.text, students) : [];
       if (hits.length) docs.push({ f, text: t.text, hits, truncated: t.truncated });
       else if (t.kind === 'text') { texts.push({ f, t }); if (t.truncated) docs.push({ f, unread: true, truncated: true }); }
       else if (t.kind === 'none') docs.push({ f, unread: true });
@@ -104,33 +89,25 @@
     for (const { f, t } of texts) { const k = mentions(t.text, students); if (!k.length) continue; const i = docs.findIndex((d) => d.f === f); if (i >= 0) docs.splice(i, 1); docs.push({ f, text: t.text, hits: k.map(() => ({ label: '이름' })), truncated: t.truncated }); }
     if (docs.some((d) => d.hits)) for (const n of new Set(mentions(text, students))) if (!found.some((x) => x.value.includes(n))) found.push({ type: 'student', label: '이름', value: n, to: students.get(n), inPath: false, nameOnly: true });
     const bad = docs.filter((d) => d.hits);
-    if (!found.length && !bad.length && !picks.length) return { text, paths: files.map((f) => f.path) }; // 읽지 못한 파일만 있으면 귀찮게 묻지 않는다
+    if (!found.length && !bad.length) return { text, paths: files.map((f) => f.path) }; // 읽지 못한 파일만 있으면 귀찮게 묻지 않는다
     const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    const can = bad.length > 0 || picks.length > 0 || found.some((f) => !f.inPath); const list = found.slice(0, 8);
+    const can = bad.length > 0 || found.some((f) => !f.inPath); const list = found.slice(0, 8);
     const rows = list.map((f) => `<li><span>${esc(f.label)}</span><b>${esc(f.value)}</b><i>${f.inPath ? '파일 이름 속 — 가리지 않음' : `→ ${esc(f.to)}`}</i></li>`).join('');
     const count = (hits) => Object.entries(hits.reduce((o, h) => ({ ...o, [h.label]: (o[h.label] || 0) + 1 }), {})).map(([k, n]) => `${k} ${n}`).join(' · ');
     const frows = docs.map((d) => `<li class="pv-file"><b>${esc(d.f.name)}</b><i>${d.hits ? esc(count(d.hits)) : d.truncated ? '너무 길어 앞부분만 봤어요' : '읽지 못해 확인하지 못했어요'}</i></li>`).join('');
-    const total = found.length + picks.reduce((n, p) => n + p.hits.length, 0) + bad.reduce((n, d) => n + d.hits.length, 0), only = picks.length && !found.length && !bad.length;
-    const around = (h) => `${h.at > 0 ? '…' : ''}${esc(text.slice(Math.max(0, h.at - 5), h.at).replace(/\s+/g, ' '))}<mark>${esc(h.value)}</mark>${esc(text.slice(h.end, h.end + 9).replace(/\s+/g, ' '))}…`;
-    const prow = picks.map((p, i) => `<li class="pv-pick"><label><input type="checkbox" data-pv="${i}"${p.on ? ' checked' : ''}><span>${around(p.hits[0])}${p.hits.length > 1 ? ` <small>${p.hits.length}곳</small>` : ''}</span></label><i>${p.sure ? '명단에 있는 이름' : '이름인지 확인 필요'}</i></li>`).join('');
-    const pathN = ro.filter((h) => h.inPath).length, maybeN = bad.reduce((n, d) => n + d.hits.filter((h) => h.maybe).length, 0);
-    const onPick = (e) => { const k = e.target?.dataset?.pv; if (k === 'given') given = e.target.checked; else if (k != null && picks[k]) picks[k].on = e.target.checked; };
-    document.addEventListener('change', onPick);
-    const r = await Dialog.choose({ title: only ? `학생 이름으로 보이는 곳이 ${total}군데 있어요` : bad.length && !found.length && !picks.length ? '첨부 파일에 개인정보로 보이는 것이 있어요' : `개인정보로 보이는 것이 ${total}개 있어요`, html: `<p>AI 회사 서버로 보내기 전에 확인해 주세요.</p>${rows ? `<ul class="pv-list">${rows}</ul>` : ''}${found.length > list.length ? `<p>그 밖에 ${found.length - list.length}개</p>` : ''}${prow ? `<p class="pv-h">학생 명단 — 체크한 것만 가려요</p><ul class="pv-list pv-picks">${prow}</ul>` : ''}${pathN ? `<p class="pv-n">파일 이름 속 이름 ${pathN}개는 가리면 파일을 못 찾아서 그대로 둬요.</p>` : ''}${frows ? `<p class="pv-h">첨부 파일</p><ul class="pv-list">${frows}</ul>` : ''}${maybeN ? `<label class="pv-given"><input type="checkbox" data-pv="given" checked> 첨부 속 성 없이 적힌 이름 ${maybeN}곳도 가리기</label>` : ''}${bad.length ? '<p class="pv-n">가려서 보내면 첨부는 글자만 뽑은 텍스트 사본으로 바뀌어요. 원본은 그대로예요.</p>' : ''}`, okLabel: can ? (bad.length ? '가린 사본으로 보내기' : '가려서 보내기') : '그대로 보내기', extraLabel: can ? '그대로 보내기' : '', cancelLabel: '취소' }).finally(() => document.removeEventListener('change', onPick));
+    const r = await Dialog.choose({ title: bad.length && !found.length ? '첨부 파일에 개인정보로 보이는 것이 있어요' : `개인정보로 보이는 것이 ${found.length + bad.reduce((n, d) => n + d.hits.length, 0)}개 있어요`, html: `<p>AI 회사 서버로 보내기 전에 확인해 주세요.</p>${rows ? `<ul class="pv-list">${rows}</ul>` : ''}${found.length > list.length ? `<p>그 밖에 ${found.length - list.length}개</p>` : ''}${frows ? `<p class="pv-h">첨부 파일</p><ul class="pv-list">${frows}</ul>` : ''}${bad.length ? '<p class="pv-n">가려서 보내면 첨부는 글자만 뽑은 텍스트 사본으로 바뀌어요. 원본은 그대로예요.</p>' : ''}`, okLabel: can ? (bad.length ? '가린 사본으로 보내기' : '가려서 보내기') : '그대로 보내기', extraLabel: can ? '그대로 보내기' : '', cancelLabel: '취소' });
     if (r === 'cancel') return null;
-    if (r === 'extra' || !can) { for (const f of found) allowed.add(f.value); for (const p of picks) if (p.sure) allowed.add(p.hits[0].value); for (const d of bad) allowed.add(`file:${d.f.path}`); return { text, paths: files.map((f) => f.path) }; }
+    if (r === 'extra' || !can) { for (const f of found) allowed.add(f.value); for (const d of bad) allowed.add(`file:${d.f.path}`); return { text, paths: files.map((f) => f.path) }; }
     const paths = []; let n = 0;
     for (const f of files) {
       const d = bad.find((x) => x.f === f); n++;
       if (!d) { paths.push(f.path); continue; }
-      const body = hideAll(d.text, { students, given }).text; const ext = (f.name.match(/\.[A-Za-z0-9]{1,5}$/) || [''])[0];
+      const body = mask(d.text, scan(d.text, students), { students }); const ext = (f.name.match(/\.[A-Za-z0-9]{1,5}$/) || [''])[0];
       paths.push(await upload(`가린 첨부 ${n}.txt`, `[첨부 ${n}${ext} 에서 글자만 뽑아 이름·번호를 가린 사본${d.truncated ? ' · 길어서 앞부분만' : ''}]\n\n${body}`)); // 파일 이름에 든 이름도 안 나가게 새 이름
     }
-    const chosen = picks.filter((p) => p.on).flatMap((p) => p.hits);
-    return { text: mask(text, [...scan(text, students).filter((f) => !allowed.has(f.value)), ...chosen], { students: new Map([...students].filter(([k]) => !allowed.has(k))) }), paths };
+    return { text: mask(text, scan(text, students).filter((f) => !allowed.has(f.value)), { students: new Map([...students].filter(([k]) => !allowed.has(k))) }), paths };
   }
-  const likelyName = (n) => new RegExp(`^${NAME}$`).test(n) && isName(n);
-  const api = { likelyName, setLabelOf: (f) => { labelOf = f; }, scan, mask, hideAll, check, checkAll, forget: (p) => read.delete(p) };
+  const api = { scan, mask, check, checkAll, forget: (p) => read.delete(p) };
   if (typeof window !== 'undefined') window.PrivacyCheck = api;
   if (typeof globalThis !== 'undefined') globalThis.__irisPrivacy = api; // 시험(scripts/check-privacy.mjs)
 })();

@@ -26,7 +26,6 @@ function createTranscript() {
   const SENT_WAIT = '기록에 아직 안 보입니다 — 터미널(Ctrl+T)에서 세션 상태를 확인해 주세요';
 
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const named = (s) => window.Roster?.show(s) ?? s; // 명단 학생의 이름표를 원래 이름으로(보이는 글만 — 기록과 AI 가 받은 글은 그대로)
   const fileUrl = (p) => `/api/file?path=${encodeURIComponent(p)}`;
   // 괄호 붙여넣기 표식 `<pasted_content id="…">…</pasted_content id="…">` (클로드코드 2.1.27x) 는 데몬이 지운다(daemon/facenote.mjs stripPasteMarks).
   // 화면에도 같은 처리를 한 겹 더 둔다(v2.72.1, 2026-09-20 실측): 데몬은 켜진 채 파일만 새 판이면 옛 데몬이 표식을 그대로 내보내는데,
@@ -177,8 +176,8 @@ function createTranscript() {
     const text = cls === 'user' ? stripPasteMarks(it.text).trim() : it.text; // 요청문은 붙여넣기 표식을 걷어낸 뒤 그린다
     const att = cls === 'user' ? text.match(/\n\n\[첨부 파일\]\n([\s\S]+)$/) : null;
     const body = att ? text.slice(0, att.index) : text;
-    el.innerHTML = `<div class="bubble">${md(named(body))}${att ? `<div class="attach-block">${att[1].split('\n').filter(Boolean).map(p => /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(p) ? `<img src="${fileUrl(p.trim())}" alt="" class="attach-thumb">` : `<code>${esc(p)}</code>`).join('')}</div>` : ''}</div>${embedsFor(body)}<span class="ts">${it.policy ? '<span class="pill">도구 세트 안내 포함</span> ' : ''}${timeOf(it.t)}${cls === 'assistant' && starHtml ? starHtml(it) : ''}${copyBtnHtml()}</span>`;
-    return bindCopy(el, named(body)); // 요청문은 내가 쓴 글만(첨부 목록 제외), 답변은 전문
+    el.innerHTML = `<div class="bubble">${md(body)}${att ? `<div class="attach-block">${att[1].split('\n').filter(Boolean).map(p => /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(p) ? `<img src="${fileUrl(p.trim())}" alt="" class="attach-thumb">` : `<code>${esc(p)}</code>`).join('')}</div>` : ''}</div>${embedsFor(body)}<span class="ts">${it.policy ? '<span class="pill">도구 세트 안내 포함</span> ' : ''}${timeOf(it.t)}${cls === 'assistant' && starHtml ? starHtml(it) : ''}${copyBtnHtml()}</span>`;
+    return bindCopy(el, body); // 요청문은 내가 쓴 글만(첨부 목록 제외), 답변은 전문
   }
   function stepNode(it) {
     const el = document.createElement('div'); el.className = `step ${it.kind}`;
@@ -187,8 +186,8 @@ function createTranscript() {
       case 'tool': el.innerHTML = `<div class="step-line">⚙ <b>${esc(it.name)}</b> <span class="tool-detail">${esc(it.detail || '')}</span></div>`; break;
       case 'tool_result': { const { head, rest } = lineCap(it.text); el.innerHTML = `<pre class="result${it.error ? ' err' : ''}">${esc(head)}</pre>${rest ? `<details class="more"><summary>더 보기 (${rest.split('\n').length}줄)</summary><pre class="result">${esc(rest)}</pre></details>` : ''}${embedsFor(it.text)}`; break; }
       case 'subagent': el.innerHTML = `<div class="step-line">↳ 보조 작업 ${it.n}개${it.detail ? ' · ' + esc(it.detail) : ''}</div>`; break;
-      case 'assistant': el.innerHTML = `<div class="step-text">${md(named(it.text))}</div>${embedsFor(it.text)}<span class="ts">${copyBtnHtml()}</span>`; bindCopy(el, named(it.text)); break;
-      case 'ask': el.innerHTML = `<div class="card-ask">⚠ 답이 필요합니다 — <b>터미널에서 답해 주세요</b> (Ctrl+T)<div class="q">${md(named(it.text))}</div></div>`; break;
+      case 'assistant': el.innerHTML = `<div class="step-text">${md(it.text)}</div>${embedsFor(it.text)}<span class="ts">${copyBtnHtml()}</span>`; bindCopy(el, it.text); break;
+      case 'ask': el.innerHTML = `<div class="card-ask">⚠ 답이 필요합니다 — <b>터미널에서 답해 주세요</b> (Ctrl+T)<div class="q">${md(it.text)}</div></div>`; break;
       default: return null;
     }
     return el;
@@ -442,9 +441,7 @@ function createTranscript() {
     if (b) { turn.steps.classList.remove('settled'); if (turn.count === 0 || activity) { turn.steps.hidden = false; showLive(liveText()); } }
     else { settleTurn(); if (turn.count === 0) turn.steps.hidden = true; }
   }
-  /** 명단이 바뀌었거나 「원래 이름으로 보기」를 바꿨을 때 다시 그린다 */
-  function redraw() { if (items.length) render(items.slice()); }
-  return { useStar: (f) => { starHtml = f; }, redraw, mount, render, append, reveal, clear, prime, pend, md, setBusy, setSubagents, markSub, tick };
+  return { useStar: (f) => { starHtml = f; }, mount, render, append, reveal, clear, prime, pend, md, setBusy, setSubagents, markSub, tick };
 }
 // ---- 보조 작업 칩·서랍이 함께 쓰는 표기(2026-09-11) ----
 const SUB_STATUS_KO = { running: '작업 중', done: '완료', quiet: '조용함' };
