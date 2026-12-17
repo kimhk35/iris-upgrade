@@ -180,15 +180,15 @@ function createTranscript() {
   function blocks(el) {
     for (const b of el.querySelectorAll('.bubble pre, .bubble table, .step-text pre, .step-text table')) {
       const w = document.createElement('div'); w.className = 'blk'; const t = b.tagName === 'TABLE' ? '표 복사' : '코드 복사';
-      b.replaceWith(w); w.innerHTML = `<button type="button" class="copy-btn blk-btn" data-blk title="${t}" aria-label="${t}">${COPY_SVG}</button>`; w.prepend(b);
+      b.replaceWith(w); w.innerHTML = `<button type="button" class="copy-btn blk-btn" data-blk title="${t}" aria-label="${t}">${COPY_SVG}</button>`; w.prepend(b); if (b.tagName === 'TABLE') window.Tables?.dress(w, b);
     }
     return el;
   }
   const cellText = (s) => /[\t\n"]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   function copyBlock(btn) {
-    const b = btn.parentElement.firstElementChild;
+    const b = btn.parentElement.querySelector('table, pre');
     if (b.tagName === 'TABLE') {
-      const rows = [...b.rows].map((r) => [...r.cells].map((c) => ({ h: c.tagName === 'TH', t: c.innerText.trim() })));
+      const rows = [...b.rows].filter((r) => !r.hidden).map((r) => [...r.cells].map((c) => ({ h: c.tagName === 'TH', t: c.innerText.trim() })));
       btn._copyText = rows.map((r) => r.map((c) => cellText(c.t)).join('\t')).join('\n');
       btn._copyHtml = `<table border="1">${rows.map((r) => `<tr>${r.map((c) => `<t${c.h ? 'h' : 'd'}>${esc(c.t).replace(/\n/g, '<br>')}</t${c.h ? 'h' : 'd'}>`).join('')}</tr>`).join('')}</table>`;
     } else btn._copyText = b.textContent;
@@ -461,6 +461,8 @@ function createTranscript() {
   function showAll() { while (root && shown < items.length) showMore(); }
   /** 내가 보낸 요청 목록 { i, text } — 첨부 목록은 뺀 첫 글 */
   function questions() { return items.filter((it) => it.kind === 'user' && it.i != null).map((it) => ({ i: it.i, text: stripPasteMarks(it.text).replace(/\n\n\[첨부 파일\]\n[\s\S]+$/, '').replace(/\s+/g, ' ').trim().slice(0, 160) || '첨부 파일' })); }
+  /** 링크와 그림 모아 보기(gather.js, 14차): 요청과 답마다 { i, me, text, pics } */
+  function pieces() { return items.filter((it) => (it.kind === 'user' || it.kind === 'assistant') && it.i != null).map((it) => { const text = stripPasteMarks(it.text); return { i: it.i, me: it.kind === 'user', text, pics: [...new Set([...text.matchAll(IMG_RE)].map((m) => normPath(m[0])))] }; }); }
   /** 새 답 표시(P18 12차): 기록 번호 after 다음의 첫 답 앞에 「여기부터 새 답」 줄. after 가 없으면 줄만 지운다. go = 그 줄이 위로 벗어나 있으면 그리로. */
   function markNew(after, go) {
     root.querySelector('.new-line')?.remove(); if (after == null) return false;
@@ -486,7 +488,7 @@ function createTranscript() {
     if (b) { turn.steps.classList.remove('settled'); if (turn.count === 0 || activity) { turn.steps.hidden = false; showLive(liveText()); } }
     else { settleTurn(); if (turn.count === 0) turn.steps.hidden = true; }
   }
-  return { useOutline: (f) => { dress = f; }, markNew, lastI, useStar: (f) => { starHtml = f; }, useAgain: (f) => { onAgain = f; }, useTail: (f) => { tail = f; }, toBottom, mount, render, append, reveal, showAll, questions, clear, prime, pend, md, setBusy, setSubagents, markSub, tick };
+  return { useOutline: (f) => { dress = f; }, markNew, lastI, useStar: (f) => { starHtml = f; }, useAgain: (f) => { onAgain = f; }, useTail: (f) => { tail = f; }, toBottom, mount, render, append, reveal, showAll, questions, pieces, clear, prime, pend, md, setBusy, setSubagents, markSub, tick };
 }
 // ---- 보조 작업 칩·서랍이 함께 쓰는 표기(2026-09-11) ----
 const SUB_STATUS_KO = { running: '작업 중', done: '완료', quiet: '조용함' };

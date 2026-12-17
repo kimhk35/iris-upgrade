@@ -52,7 +52,8 @@ window.Canvas = (() => {
     const st = S(); if (!st) return false;
     const p = norm(isAbs(path) ? path : (cwd ? join(cwd, path) : path));
     if (!isAbs(p) || !KIND(p)) return false;
-    let f = st.files.find((x) => x.path.toLowerCase() === p.toLowerCase());
+    const low = p.toLowerCase(); if (st.dropped?.includes(low)) { if (!written) return false; st.dropped = st.dropped.filter((x) => x !== low); } // 목록에서 뺀 파일은 다시 쓸 때만 돌아온다(14차)
+    let f = st.files.find((x) => x.path.toLowerCase() === low);
     if (!f) { f = { path: p, kind: KIND(p), changed: 0 }; st.files.unshift(f); while (st.files.length > 30) { const k = st.files.findLastIndex((x) => x.path !== st.cur && x !== f); st.files.splice(k, 1); } } // 보고 있는 탭은 밀어내지 않는다
     if (written) {
       f.changed = Date.now(); f.at = at || f.at;
@@ -67,15 +68,15 @@ window.Canvas = (() => {
     if (!id || id === 'preview' || id !== sid) return;
     if (dir) cwd = dir;
     const st = S(); if (!st) return;
-    let wrote = false; const fresh = reset && !st.cur; // 처음 여는 대화는 가장 나중 파일부터
+    const was = st.cur, fresh = reset && !st.cur; // 처음 여는 대화는 가장 나중 파일부터
     for (const it of items || []) {
-      if (it.kind === 'tool' && Array.isArray(it.files)) for (const f of it.files) wrote = add(f, { written: !reset, at: it.t }) || wrote;
+      if (it.kind === 'tool' && Array.isArray(it.files)) for (const f of it.files) add(f, { written: !reset, at: it.t });
       if (it.kind === 'assistant' && it.text) for (const m of String(it.text).matchAll(PATH_RE)) add(m[0], { written: false });
     }
     if (fresh && st.files.length) st.cur = st.files[0].path;
     // 처음 파일이 생긴 세션은 한 번 저절로 연다(사용자가 닫았으면 존중)
     if (st.files.length && !st.autoOpened && !st.closedByUser && !open) { st.autoOpened = true; save(); show(true); return; }
-    save(); render(wrote);
+    save(); render(st.cur !== was); // 보던 탭이 그대로면 다시 그리지 않는다 — 그 파일이 바뀐 것은 check() 가 본다(14차)
   }
   // ── 문서 이름 → 실제 파일 ── 세션마다 { 이름: 처음 나온 시각 }. 명령 글(만들기 전)과 결과 글(만든 뒤) 어느 쪽에 나와도 되게 새 항목이 올 때마다 다시 묻는다.
   const mentions = {}; let mTimer = 0;
@@ -95,22 +96,22 @@ window.Canvas = (() => {
     const names = Object.keys(m).slice(-40);
     try { found = (await (await fetch(`/api/canvas/find?cwd=${encodeURIComponent(cwd)}${names.map((n) => `&name=${encodeURIComponent(n)}`).join('')}`)).json()).files || []; } catch { return; }
     if (id !== sid) return;
-    const st = S(); st.docs ||= {}; let wrote = false;
+    const st = S(), was = st.cur; st.docs ||= {};
     for (const f of found.sort((a, b) => a.mtime - b.mtime)) { // 가장 최근 것이 마지막에 = 지금 탭
       const first = m[f.name], key = f.path.toLowerCase(), before = st.docs[key];
       if (f.mtime < first - 3000 || before === f.mtime) continue; // 그 전부터 있던 파일 · 이미 아는 판
       st.docs[key] = f.mtime;
       const had = st.files.find((x) => x.path.toLowerCase() === key); if (had?.changed && f.mtime <= had.changed + 1500) continue; // 쓰기 도구로 이미 올린 파일 — 뒤에 쓴 파일에서 되돌아가지 않게
-      if (quiet) add(f.path, { written: false }); else { add(f.path, { written: true }); wrote = true; }
+      add(f.path, { written: !quiet });
     }
     if (st.files.length && !st.autoOpened && !st.closedByUser && !open) { st.autoOpened = true; save(); show(true); return; }
-    save(); render(wrote);
+    save(); render(st.cur !== was); // 보던 탭이 그대로면 다시 그리지 않는다 — 그 파일이 바뀐 것은 check() 가 본다(14차)
   }
   function onSession(id, dir) {
     sid = id && id !== 'preview' ? id : null; cwd = dir || '';
     const st = S();
     if (!sid) { setOpen(false, { quiet: true }); return renderToggle(); }
-    setOpen(!!st.open, { quiet: true }); render(true);
+    setOpen(!!st.open && !window.Side?.isOpen(), { quiet: true }); render(true);
   }
 
   // ── 그리기 ──
@@ -123,7 +124,7 @@ window.Canvas = (() => {
         <button type="button" class="cv-chip" data-cv="follow" title="가장 최근에 쓴 파일로 자동 이동">따라가기</button>
         <button type="button" class="cv-chip" data-cv="pick" title="미리보기에서 고칠 곳을 눌러 고릅니다(HTML)">고르기</button>
         <button type="button" class="cv-chip" data-cv="cmp" title="AI가 고치기 전 판과 견주고 되돌립니다" hidden>앞 판</button>
-        <span class="mnu"><button type="button" class="icon-btn" data-mnu aria-haspopup="menu" aria-expanded="false" title="더 보기" aria-label="더 보기">⋯</button><div class="mnu-pop" role="menu" hidden><button type="button" class="mnu-i" role="menuitem" data-cv="app" title="이 PC의 프로그램(파워포인트·워드·한/글 등)으로 원본 열기" hidden>원본 열기</button><button type="button" class="mnu-i" role="menuitem" data-cv="pdf" title="글자를 긁어 복사하거나 인쇄할 때" hidden>PDF로 보기</button><button type="button" class="mnu-i" role="menuitem" data-cv="plain" hidden>원래 글자로 보기</button><button type="button" class="mnu-i" role="menuitem" data-cv="ext">새 창에서 열기</button></div></span>
+        <span class="mnu"><button type="button" class="icon-btn" data-mnu aria-haspopup="menu" aria-expanded="false" title="더 보기" aria-label="더 보기">⋯</button><div class="mnu-pop" role="menu" hidden><button type="button" class="mnu-i" role="menuitem" data-cv="app" title="이 PC의 프로그램(파워포인트·워드·한/글 등)으로 원본 열기" hidden>원본 열기</button><button type="button" class="mnu-i" role="menuitem" data-cv="pdf" title="글자를 긁어 복사하거나 인쇄할 때" hidden>PDF로 보기</button><button type="button" class="mnu-i" role="menuitem" data-cv="plain" hidden>원래 글자로 보기</button><button type="button" class="mnu-i" role="menuitem" data-cv="ext">새 창에서 열기</button><button type="button" class="mnu-i" role="menuitem" data-cv="drop" title="파일은 지우지 않아요">목록에서 빼기</button></div></span>
         <button type="button" class="icon-btn" data-cv="close" title="닫기 (Ctrl+Shift+K)">✕</button></div>
       <div class="cv-tabs" role="tablist"></div>
       <div class="cv-view"></div>
@@ -138,11 +139,11 @@ window.Canvas = (() => {
       if (a === 'follow') { st.follow = !st.follow; save(); return render(false); }
       if (a === 'pick') { pick = !pick; return render(true); }
       if (a === 'ext' && st?.cur) return window.open(curKind() === 'doc' ? `/api/doc?path=${encodeURIComponent(st.cur)}` : fsUrl(st.cur), '_blank');
-      if (a === 'drop' && st?.cur) { st.files = st.files.filter((x) => x.path !== st.cur); st.cur = st.files[0]?.path || null; save(); return render(true); }
+      if (a === 'drop' && st?.cur) { st.dropped = [...(st.dropped || []), st.cur.toLowerCase()].slice(-60); st.files = st.files.filter((x) => x.path !== st.cur); st.cur = st.files[0]?.path || null; save(); return render(true); }
       if (a === 'plain' && st?.cur) { plain.has(st.cur) ? plain.delete(st.cur) : plain.add(st.cur); return render(true); }
       if (a === 'cmp' && st?.cur) return compare();
       if (a === 'pdf' && st?.cur) { asPdf.has(st.cur) ? asPdf.delete(st.cur) : asPdf.add(st.cur); shown = null; return render(true); }
-      if (a === 'app' && st?.cur) return void fetch('/api/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: st.cur }) });
+      if (a === 'app' && st?.cur) return void fetch('/api/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: st.cur }) }).then(async (r) => { if (!r.ok) Dialog.alert(`원본을 열지 못했어요.\n${(await r.json().catch(() => ({}))).error || ''}`); }, () => Dialog.alert('IRIS 와 연결이 끊겼어요. 잠시 뒤 다시 해 주세요.'));
       if (a === 'ask') return ask();
     });
     host.querySelector('.cv-pickin').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); ask(); } });
@@ -153,7 +154,7 @@ window.Canvas = (() => {
       e.preventDefault(); rz.setPointerCapture(e.pointerId); const box = wrap.getBoundingClientRect(); host.classList.add('cv-dragging');
       const mv = (ev) => { store.w = Math.max(0.25, Math.min(0.75, (box.right - ev.clientX) / box.width)); applyWidth(); };
       const up = () => { rz.removeEventListener('pointermove', mv); host.classList.remove('cv-dragging'); save(); };
-      rz.addEventListener('pointermove', mv); rz.addEventListener('pointerup', up, { once: true });
+      rz.addEventListener('pointermove', mv); rz.addEventListener('lostpointercapture', up, { once: true }); // 놓기·취소 모두
     });
     new ResizeObserver(() => layout()).observe(wrap);
     // 「고르기」 결과: 지금 보이는 미리보기에서 온 말만 받는다(격리된 다른 출처라 출처 대신 보낸 창으로 확인)
@@ -193,6 +194,8 @@ window.Canvas = (() => {
     host.querySelector('.cv-tabs').innerHTML = st.files.length
       ? st.files.map((f) => `<button type="button" role="tab" class="cv-tab${f.path === st.cur ? ' cur' : ''}${f.unseen ? ' new' : ''}" data-cvfile="${esc(f.path)}" title="${esc(f.path)}">${esc(base(f.path))}</button>`).join('')
       : '';
+    host.querySelector('[data-cv="ext"]').hidden = host.querySelector('.mnu-pop [data-cv="drop"]').hidden = !st.cur;
+    { const t = host.querySelector('.cv-tab.cur'), box = t?.parentElement; if (t && (t.offsetLeft < box.scrollLeft || t.offsetLeft + t.offsetWidth > box.scrollLeft + box.clientWidth)) box.scrollLeft = t.offsetLeft - 10; } // 지금 탭이 늘 보이게
     const inp = host.querySelector('.cv-pickin');
     if (inp.dataset.for && inp.dataset.for !== st.cur) { if (inp.dataset.auto && inp.value.startsWith(inp.dataset.auto)) inp.value = ''; delete inp.dataset.auto; delete inp.dataset.for; delete inp.dataset.unit; }
     inp.placeholder = kind === 'doc' ? (DocView.isSlides(st.cur) ? '슬라이드를 누르면 고칠 곳이 적혀요 · 직접 적어도 됩니다' : '고칠 곳을 누르면 몇 쪽인지 적혀요 · 직접 적어도 됩니다') : 'HTML 은 「고르기」를 켜고 미리보기를 누르세요 · 직접 적어도 됩니다';
@@ -237,7 +240,7 @@ window.Canvas = (() => {
         const lines = String(j.text).split(/\r?\n/);
         view.innerHTML = `${nice ? `<div class="cv-text cv-nice" data-cvp="${esc(p)}">${nice}</div>` : `<pre class="cv-code cv-text" data-cvp="${esc(p)}">${lines.map((l, i) => `<span class="ln">${i + 1}</span>${esc(l)}`).join('\n')}</pre>`}${j.truncated ? '<div class="cv-note">파일이 커서 앞부분만 보입니다</div>' : ''}`;
         view.querySelector('.cv-text').scrollTop = top;
-      } catch (e) { view.innerHTML = `<div class="cv-empty">이 파일을 열지 못했습니다(${esc(e.message)})</div>`; }
+      } catch (e) { if (p !== S()?.cur || no !== drawNo) return; view.innerHTML = `<div class="cv-empty">이 파일을 열지 못했습니다(${esc(e.message)})</div>`; }
     }
   }
   /** 쉼표 표(csv) → 표. 따옴표 속 쉼표·줄바꿈까지. 너무 길면 앞 2000줄. */
@@ -307,6 +310,7 @@ window.Canvas = (() => {
   }
   function show(v, { user } = {}) {
     if (!sid) return;
+    if (v && window.Side?.isOpen()) { if (!user) return renderToggle(); window.Side.close(); } // 옆에 편 대화가 있으면 저절로는 열지 않는다(14차)
     const st = S(); if (user && !v) st.closedByUser = true; if (v) st.closedByUser = false;
     setOpen(v); render(true);
   }

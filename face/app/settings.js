@@ -153,7 +153,7 @@ window.Settings = (() => {
     $('#st-root').textContent = health?.root || '';
     // 알림(2026-09-11): 작업 완료 알림 켬/끔 · 창이 뒤에 있을 때 OS 알림
     $('#st-notify').checked = cfg.notifyDone !== false; $('#st-notify-os').checked = cfg.notifyOs !== false; $('#st-notify-os').disabled = cfg.notifyDone === false; renderSound();
-    renderQuiet(); renderDayNight(); renderQuick();
+    renderQuiet(); renderDayNight(); renderQuick(); $('#st-undo').checked = cfg.sendUndo === true; $('#st-update-now').checked = cfg.updateAuto !== false;
     // 끊긴 세션 이어 열기(autoResume, 기본 켬): 데몬 환경 변수 IRIS_FACE_AUTO_RESUME 가 있으면 그 값이 이기므로 스위치를 잠그고 까닭을 보인다
     const arEnv = health?.autoResume?.source === 'env';
     $('#st-autoresume').checked = arEnv ? !!health.autoResume.enabled : cfg.autoResume !== false;
@@ -347,11 +347,19 @@ window.Settings = (() => {
     if (m.phase === 'auto' && upd?.autoSkip === 'metered') askMetered();
     if (open) renderUpdate();
   }
-  // 받아 두고 묻기(P18 2026-11-25 사용자 선택): 켤 때마다 한 번만 묻고, 「나중에」면 다음에 켤 때 다시. 저절로 적용하지 않는다.
+  // 켜면 저절로 설치(P18 2026-12-17 사용자 결정 「구버전은 켜면 새로 설치」): 받아 둔 새 판이 있고 열린 대화·쓰던 글이 없으면 10초 알린 뒤 설치한다.
+  // 「나중에」·쓰는 중·이미 한 번 해 본 판은 받아 두고 묻기(2026-11-25)로.
+  const AUTO_KEY = 'iris.update.auto', autoTried = () => { try { return localStorage.getItem(AUTO_KEY); } catch { return null; } };
   let askedFor = '', meteredFor = '';
   function askApply() {
     const p = upd?.plan; if (!p || askedFor === p.createdAt || upd.mode === 'dev') return; askedFor = p.createdAt;
     const v = upd.headline?.version || p.items?.[0]?.version || '';
+    if (cfg.updateAuto === false || !v || autoTried() === v || !opts.calm?.()) return askCard(v);
+    let no = false; const go = () => { if (no) return; no = true; try { localStorage.setItem(AUTO_KEY, v); } catch { return; } applyNow(); };
+    const el = Notify.push({ title: `새 판 ${v} 설치`, sub: '10초 뒤에 IRIS가 잠시 닫혔다 다시 열려요', status: 'idle', force: true, sticky: true, actions: [{ label: '지금 설치', main: true, run: go }, { label: '나중에', run: () => { no = true; } }] });
+    setTimeout(() => { if (no || upd?.plan?.createdAt !== p.createdAt) return; if (opts.calm()) return go(); no = true; el?.remove?.(); askCard(v); }, 10000);
+  }
+  function askCard(v) {
     Notify.push({ auto: true, title: `${v} 판을 받아 두었어요`, sub: '적용하면 IRIS가 닫혔다 다시 열립니다', status: 'idle', force: true, sticky: true, actions: [{ label: '지금 적용', main: true, run: () => updAct('apply-now') }, { label: '나중에' }] });
   }
   function askMetered() {
@@ -414,12 +422,15 @@ window.Settings = (() => {
       const kinds = (upd?.plan?.items || []).map(i => `${(UPD_PART[i.kind] || [i.kind])[0]} v${i.version}`).join(' · ');
       const msg = `받아 둔 새 판을 지금 적용할까요?\n\n${kinds}\n\n세션 ${n}개가 끝나고 적용 뒤 자동으로 다시 열립니다. IRIS 창도 잠시 닫혔다 스스로 다시 켜집니다.`;
       if (!(await Dialog.confirm(msg, { okLabel: '지금 적용', cancelLabel: '나중에' }))) { renderUpdate(); return; }
+      await applyNow();
+    }
+  }
+  async function applyNow() {
       try {
         const res = await fetch('/api/update/apply-now', { method: 'POST' }); const d = await res.json().catch(() => ({}));
         if (!res.ok) { Dialog.alert(`적용 실패: ${d.reason || d.error || res.status}`); return; }
         Notify.push({ title: '업데이트 적용 중', sub: '창이 잠시 닫혔다 다시 열립니다', status: 'idle', force: true });
       } catch (e) { Dialog.alert(`적용 실패: ${e.message}`); }
-    }
   }
 
   // ---- 인증(v2.84, 2026-10-15 "Login expired" 사고): 로그인 열쇠별 만료일과 갱신 단추. 상태 원천 = 데몬 GET /api/auth · ws {type:'auth'}. ----
@@ -610,6 +621,8 @@ window.Settings = (() => {
     for (const [id, k] of [['#st-quiet-from', 'quietFrom'], ['#st-quiet-to', 'quietTo']]) { $(id).addEventListener('change', (e) => { if (e.target.value) { pick({ [k]: e.target.value }); Notify.release(); } }); $(id).addEventListener('blur', renderQuiet); }
     const hear = () => Chime.play(cfg.sound, cfg.soundVol, true);
     $('#st-sound').addEventListener('change', (e) => { pick({ sound: e.target.value }); hear(); }); $('#st-sound-vol').addEventListener('change', (e) => { pick({ soundVol: Number(e.target.value) }); hear(); }); $('#st-sound-play').onclick = hear;
+    $('#st-update-now').addEventListener('change', (e) => pick({ updateAuto: e.target.checked }));
+    $('#st-undo').addEventListener('change', (e) => pick({ sendUndo: e.target.checked }));
     $('#st-quick').addEventListener('change', (e) => pick({ quickAsk: e.target.checked })); $('#st-quick-try').onclick = () => Quick.open(); document.addEventListener('iris:quick', renderQuick);
     $('#st-notify-test').onclick = () => Notify.preview();
     fetch('/api/agents').then(r => r.json()).then((a) => { agents = a; if (open) renderPanel(); }).catch(() => {});

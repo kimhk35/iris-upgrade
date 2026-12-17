@@ -71,7 +71,7 @@ const route = server.slice(server.indexOf("\\/title$/"), server.indexOf("\\/titl
 ok(/sameOrigin\(req\)/.test(route) && /renameByUser/.test(route), '라우트 POST /api/sessions/:id/title = 같은 출처만 · renameByUser');
 ok(/if \(!renaming\) \{ list\.innerHTML = ''/.test(main), '화면: 고치는 동안 목록을 다시 그리지 않음');
 ok(/if \(!renaming\) \{ \$\('#vh-title'\)\.textContent/.test(main), '화면: 고치는 동안 머리 제목을 다시 그리지 않음');
-const esc = main.slice(main.indexOf('function onEscape()'), main.indexOf('function onEscape()') + 400);
+const esc = main.slice(main.indexOf('function onEscape()'), main.indexOf('function onEscape()') + 700);
 ok(/lastEscAt = now;\s*\n\s*if \(renaming\) \{ renaming\.cancel\(\); return; \}/.test(esc), '화면: onEscape() 맨 앞 = 이름 고치기 취소(작업 중단으로 새지 않음)');
 const sr = main.slice(main.indexOf('function startRename('), main.indexOf('// ---------- 세션 선택'));
 ok(/e\.stopPropagation\(\);/.test(sr) && /isComposing/.test(sr) && /lastEscAt = Date\.now\(\)/.test(sr), '화면: 입력칸 키 차단 · 한글 조합 Enter 무시 · Esc 중계 가드');

@@ -262,7 +262,7 @@
     IrisStars.setEnergy(sessions.some(s => s.status === 'busy' || viewStatus(s) === 'delegated') ? 0.7 : 0);
     renderComposer(); renderSetup();
     if (current && current !== 'preview') renderHead();
-    Memo.sync(cur()?.id || null); Queue.draw(); Follow.sync(); // 13차
+    Memo.sync(cur()?.id || null); Queue.draw(); Follow.sync(); Side.sync(); // 13차
   }
   function renderHead() {
     const s = cur(); if (!s) return;
@@ -381,12 +381,13 @@
       el = document.createElement('div'); el.className = 'row-menu'; el.setAttribute('role', 'menu');
       const item = (act, icon, text, danger) => `<button type="button" role="menuitem" data-act="${act}"${danger ? ' class="danger"' : ''}>${Icons.svg(icon, 15)}<span>${text}</span></button>`;
       if (later) el.innerHTML = `<p class="row-menu-h">언제 다시 볼까요?</p>${Later.choices().map(([t, at]) => `<button type="button" role="menuitem" data-later="${at}">${Icons.svg('clock', 15)}<span>${t}</span></button>`).join('')}${s.later ? `<hr><button type="button" role="menuitem" data-later="0">${Icons.svg('redo', 15)}<span>그만두기 (${Later.label(s.later)})</span></button>` : ''}`;
-      else el.innerHTML = item('pin', 'pin', s.pinned ? '고정 풀기' : '맨 위에 고정') + item('rename', 'pencil', '이름 바꾸기') + item('memo', 'book', s.note ? '메모 보기' : '메모 붙이기') + item('later', 'clock', '나중에 다시 보기') + Tint.menu(s.color) + '<hr>' + item('delete', 'trash', '삭제', true);
+      else el.innerHTML = item('pin', 'pin', s.pinned ? '고정 풀기' : '맨 위에 고정') + item('rename', 'pencil', '이름 바꾸기') + item('memo', 'book', s.note ? '메모 보기' : '메모 붙이기') + item('later', 'clock', '나중에 다시 보기') + (current && current !== 'preview' && id !== current ? item('side', 'side', '옆에 나란히 펴기') : '') + Tint.menu(s.color) + '<hr>' + item('delete', 'trash', '삭제', true);
       el.addEventListener('click', (e) => {
         const c = e.target.closest('button[data-tint]'); if (c) { e.stopPropagation(); const sid = forId; close(); setColor(sid, c.dataset.tint); return; }
         const t = e.target.closest('button[data-later]'); if (t) { e.stopPropagation(); const sid = forId, at = Number(t.dataset.later); close(); Later.set(sid, at); if (at) Notify.push({ title: `${Later.label(at)}에 다시 알려 드릴게요`, sub: '그때 작업목록 맨 위로 올라와요', status: 'idle', force: true }); return; }
         const b = e.target.closest('button[data-act]'); if (!b) return; e.stopPropagation(); const act = b.dataset.act, sid = forId; close();
         if (act === 'pin') togglePin(sid);
+        else if (act === 'side') { if (Settings.isOpen()) Settings.hide(); setMode('chat'); Side.open(sid); }
         else if (act === 'memo') { setMode('chat'); Memo.open(sid); }
         else if (act === 'later') open(sid, x, y, true);
         else if (act === 'delete') deleteSession(sid);
@@ -419,7 +420,7 @@
   const backHere = () => { if (!current || current === 'preview' || !Unread.here()) return; awayMark = false; Later.seen(current); const had = Unread.has(current); Unread.read(current, Transcript.lastI()); if (had) render(); };
   addEventListener('focus', backHere); document.addEventListener('visibilitychange', backHere);
   let today = new Date().toDateString(); setInterval(() => { const d = new Date().toDateString(); if (d !== today) { today = d; if (grouped() === 'date') render(); } }, 60000); // 자정을 넘기면 날짜 묶음을 다시
-  function select(id) { current = id; Later.seen(id); awayMark = false; newAt = Unread.has(id) ? Unread.at(id) : null; Unread.read(id); const pickd = sessions.find(x => x.id === id); if (pickd && !Tint.shows(pickd)) Tint.all(); Notify.seen(id); setupMode = 'new'; Canvas.onSession(id, sessions.find(x => x.id === id)?.cwd); ensureTerm(); render(); attach(id); SubPanel.onSession(id); if (mode === 'term') term.focus(); else $('#composer-text').focus(); }
+  function select(id) { Side.onSelect(current, id); current = id; Later.seen(id); awayMark = false; newAt = Unread.has(id) ? Unread.at(id) : null; Unread.read(id); const pickd = sessions.find(x => x.id === id); if (pickd && !Tint.shows(pickd)) Tint.all(); Notify.seen(id); setupMode = 'new'; Canvas.onSession(id, sessions.find(x => x.id === id)?.cwd); ensureTerm(); render(); attach(id); SubPanel.onSession(id); if (mode === 'term') term.focus(); else $('#composer-text').focus(); }
   function goHome() { current = null; setupMode = 'new'; Canvas.onSession(null); send({ type: 'detach' }); SubPanel.onSession(null); Transcript.clear(); Approval.render(null); render(); $('#composer-text').focus(); }
   let revealTo = null; // 지난 대화 검색에서 고른 자리 { id, i }
   function attach(id) { send({ type: 'attach', id }); setTimeout(doFit, 50); loadTranscript(id); }
@@ -486,8 +487,10 @@
 
   // ---------- 첨부: 사진·파일(업로드 → 경로 삽입) · 카메라 · 음성(준비 중) ----------
   const attachments = [];
-  function renderAttach() { $('#attach-list').innerHTML = attachments.map((a, i) => `<span class="attach"><code title="${esc(a.path)}">${esc(a.name)}</code><button data-i="${i}" title="빼기">✕</button></span>`).join(''); }
-  $('#attach-list').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { attachments.splice(Number(b.dataset.i), 1); renderAttach(); Drafts.stash(); } });
+  const PIC_RE = /\.(png|jpe?g|gif|webp|bmp|svg)$/i; // 붙인 그림은 작은 그림으로(14차)
+  $('#attach-list').addEventListener('error', (e) => e.target.closest?.('.attach')?.classList.remove('pic'), true); // 못 여는 그림은 이름으로
+  function renderAttach() { $('#attach-list').innerHTML = attachments.map((a, i) => `<span class="attach${PIC_RE.test(a.path) ? ' pic' : ''}">${PIC_RE.test(a.path) ? `<button type="button" class="attach-see" data-see aria-label="${esc(a.name)} 크게 보기" title="${esc(a.name)}"><img src="/api/file?path=${encodeURIComponent(a.path)}" alt=""></button>` : ''}<code title="${esc(a.path)}">${esc(a.name)}</code><button data-i="${i}" title="빼기" aria-label="${esc(a.name)} 빼기">✕</button></span>`).join(''); SendUndo.drop(); }
+  $('#attach-list').addEventListener('click', (e) => { const z = e.target.closest('[data-see]'); if (z) { const im = z.querySelector('img'); if (im.naturalWidth) Zoom.open(im.src); return; } const b = e.target.closest('button'); if (b) { attachments.splice(Number(b.dataset.i), 1); renderAttach(); Drafts.stash(); } });
   async function upload(file, name) {
     const r = await fetch('/api/upload', { method: 'POST', headers: { 'x-file-name': encodeURIComponent(name || file.name) }, body: file });
     const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText);
@@ -733,7 +736,7 @@
   Drafts.init({ textarea: ta, files: attachments, profile: () => Profile.me()?.id || '', onLoad: () => { autoGrow(); renderAttach(); try { History.reset(); } catch {} } });
   function autoGrow() { if (Ask.isBig()) { ta.style.height = Ask.height() + 'px'; return; } ta.style.height = 'auto'; ta.style.height = Math.min(190, ta.scrollHeight) + 'px'; }
   // 고른 글로 묻기 · 질문 고쳐 다시 묻기 · 입력창 크게(P18 11차, app/ask.js)
-  Ask.init({ textarea: ta, grow: autoGrow, key: () => Drafts.key(), can: () => mode === 'chat' && ![Dialog, Zoom, Settings, Search, Keeps, Trash, Keys, Palette, Compare, Tutorial, FolderPicker].some((x) => x.isOpen()),
+  Ask.init({ textarea: ta, grow: autoGrow, key: () => Drafts.key(), can: () => mode === 'chat' && ![Dialog, Zoom, Gather, AnswerPic, Settings, Search, Keeps, Trash, Keys, Palette, Compare, Tutorial, FolderPicker].some((x) => x.isOpen()),
     attach: (paths) => { for (const p of paths) if (!attachments.some((a) => a.path === p)) attachments.push({ name: p.split(/[\\/]/).pop(), path: p }); renderAttach(); Drafts.stash(); },
     note: (t) => Notify.push({ title: t, sub: '', status: 'idle', force: true }) });
   Transcript.useAgain(Ask.again);
@@ -742,7 +745,7 @@
     let text = withAttachments(typed); if (!text.trim()) return;
     const btn = $('#btn-send'); if (btn.disabled) return;
     const s = cur(), draftKey = Drafts.key(); // 보내는 사이 다른 대화로 옮겨도 그 대화의 글을 지우지 않게
-    const line = s && (s.status === 'busy' || Queue.running(s.id)); // 답하는 중이면 줄에 세운다(13차)
+    let line = s && (s.status === 'busy' || Queue.running(s.id)); // 답하는 중이면 줄에 세운다(13차)
     const who = s?.agent || currentSel().agent; if (!line && !(await shareGate([who], { move: who }))) { ta.focus(); return; }
     // 개인정보 확인(P18 2026-11-24 사용자 선택 4번): 글만 이 화면에서 검사, 막지 않고 고르게 — 가린 글은 요청문·이력 모두 가린 채로
     if (Settings.get().privacyCheck !== false && (s?.agent || currentSel().agent) !== 'local') { // 로컬 AI 는 이 컴퓨터 밖으로 나가지 않는다
@@ -751,6 +754,11 @@
       if (safe == null) { ta.focus(); return; }
       typed = safe.text; text = safe.paths.length ? `${typed}\n\n[첨부 파일]\n${safe.paths.join('\n')}` : typed;
       if (cur()?.id !== s?.id) return; // 확인하는 사이 다른 대화로 옮겼으면 보내지 않는다
+    }
+    if (Settings.get().sendUndo === true && !line && (s || folder)) { // 보내기 취소(14차): 기다리는 사이 무엇이든 바뀌면 보내지 않는다
+      const mark = () => JSON.stringify([current, ta.value, attachments.map((a) => a.path), s ? '' : [folder?.path, currentSel()]]), was = mark();
+      btn.disabled = true; let go; try { go = await SendUndo.wait(); } finally { btn.disabled = false; } if (!go || mark() !== was) return;
+      line = s && (cur().status === 'busy' || Queue.running(s.id));
     }
     try {
       btn.disabled = true; btn.classList.add('busy');
@@ -1038,6 +1046,7 @@
   });
   let lastEscAt = 0;
   function onEscape() {
+    if (!Dialog.ownsEscape() && !Zoom.isOpen() && SendUndo.cancel()) { lastEscAt = Date.now(); return; } // 보내기 기다리는 중 = 취소만(14차)
     if (!Dialog.ownsEscape() && Zoom.close()) { lastEscAt = Date.now(); return; } // 크게 본 그림 = 닫기만(두 길로 온 같은 Esc 는 한 번으로)
     if (!Dialog.ownsEscape() && LocalSetup.close()) return;
     const now = Date.now(); if (now - lastEscAt < 300) return; lastEscAt = now;
@@ -1048,6 +1057,7 @@
     if (Templates.close() || ChatExport.close()) return; // 서식함 · 내보내기 작은 창
     if (Palette.close() || Keys.close()) return;       // 빠른 찾기(Ctrl+K) · 단축키(Ctrl+/)
     if (Compare.isOpen()) { Compare.close(); return; } // 두 AI 견주기 = 닫기만(대화는 계속)
+    if (Gather.close() || AnswerPic.close()) return;   // 링크와 그림 · 답을 그림으로(14차)
     if (Keeps.close() || Trash.close()) return;        // 모아 둔 답 · 최근 지운 대화
     if (Search.close()) return;                        // 지난 대화 검색 = 닫기만
     if (!Settings.isOpen() && Find.close()) return;    // 대화 안에서 찾기 = 닫기만(중단 아님)
@@ -1081,7 +1091,7 @@
   }, 0));
 
   // ---------- 꾸미기 설정 + 사용량 배터리 (app/settings.js) ----------
-  Settings.init({ liveCount: () => liveSessions().length, sessionCount: () => sessions.length, onShow: () => { closeDrawer(); Mini.set(false); } }); // 서랍은 한 번에 하나 — 설정을 열면 대시보드·모듈 서랍은 닫는다
+  Settings.init({ calm: () => !liveSessions().length && !ta.value.trim() && !attachments.length && !Dialog.isOpen() && !Tutorial.isOpen(), liveCount: () => liveSessions().length, sessionCount: () => sessions.length, onShow: () => { closeDrawer(); Mini.set(false); } }); // 서랍은 한 번에 하나 — 설정을 열면 대시보드·모듈 서랍은 닫는다
   // ---------- 작업 완료 알림(app/notify.js, 2026-09-11): 데몬 status(done) → 오른쪽 아래 작은 알림(+창이 뒤면 OS 알림). 누르면 그 세션으로. ----------
   MemGauge.init({ notify: (n) => Notify.push(n), pick: (id) => { if (sessions.some(s => s.id === id)) select(id); } }); // 메모리 계기판(v2.78)
   Notify.init({ onPick: (id) => { if (String(id).startsWith('mod:')) { openModule(String(id).split(':')[1]); return; } if (sessions.some(s => s.id === id)) select(id); }, current: () => current, enabled: () => Settings.get().notifyDone !== false, osEnabled: () => Settings.get().notifyOs !== false, quiet: () => Settings.get(), ring: (force) => Chime.play(Settings.get().sound, Settings.get().soundVol, force), known: (id) => sessions.some(s => s.id === id) });
@@ -1112,7 +1122,7 @@
   Transcript.useTail(({ low, fresh, gap }) => { const b = $('#jump'); b.hidden = low || (!fresh && gap < 160); b.classList.toggle('new', fresh > 0); b.textContent = fresh ? `새 답 ${fresh}개 ↓` : '맨 아래로 ↓'; }); $('#jump').onclick = () => { Transcript.toBottom(); ta.focus(); }; // 맨 아래로(10차)
   Trash.init({ headers: () => Profile.headers(), onBack: async (sid) => { sessions = await api('GET', '/api/sessions'); render(); if (sid) select(sid); } }); // 지운 대화 되돌리기(10차)
   Speak.init({ current: () => current }); // 답 읽어 주기(9차)
-  Find.init({ current: () => current, can: () => !!current && mode === 'chat' && ![Dialog, Zoom, Settings, Search, Keeps, Trash, Keys, Palette, Compare, Tutorial, FolderPicker].some((x) => x.isOpen()) }); // 대화 안에서 찾기(9차)
+  Find.init({ current: () => current, can: () => !!current && mode === 'chat' && ![Dialog, Zoom, Gather, AnswerPic, Settings, Search, Keeps, Trash, Keys, Palette, Compare, Tutorial, FolderPicker].some((x) => x.isOpen()) }); // 대화 안에서 찾기(9차)
   Transcript.useOutline(Outline.dress); Outline.init({ chat: $('#chat'), key: () => cur()?.sessionId || current }); // 긴 답의 목차와 접기(12차)
   Keys.init({ can: () => mode !== 'term' && !Dialog.isOpen() && !Tutorial.isOpen(), has: (k) => k === 'dash' ? dashEnabled : !!window.irisHost }); // 단축키 한눈에(12차)
   // 13차: 다음 질문 줄 세우기 · 이어 묻기 · 메모 · 나중에 다시 보기 · 어디서나 부르기 · 화면 찍기
@@ -1131,8 +1141,14 @@
       if (!folder) { const s = sessions.filter((x) => x.cwd).sort((a, b) => new Date(b.lastAt || b.startedAt) - new Date(a.lastAt || a.startedAt))[0]; if (s) { folder = { path: s.cwd, rel: '', name: shortPath(s.cwd) }; render(); } }
       if (had) return void Notify.push({ title: '쓰던 글 아래에 붙였어요', sub: '확인하고 보내 주세요', status: 'idle', force: true }); await submit();
     } });
+  // 14차: 보내기 취소 · 대화 두 개 나란히 · 링크와 그림 · 답을 그림으로
+  SendUndo.init({ textarea: ta });
+  Side.init({ list: () => sessions, current: () => (cur() ? current : null), session: byId, name: (s) => s.title || shortPath(s.cwd), headers: () => Profile.headers(), go: (id) => select(id), focus: () => ta.focus(), alert: (t) => Dialog.alert(t), read: (id, i) => { if (Unread.here() && i != null) { const had = Unread.has(id); Unread.read(id, i); if (had) render(); } } });
+  Gather.init({ pieces: () => Transcript.pieces(), go: (i) => Transcript.reveal(i) });
+  AnswerPic.init({ title: () => cur()?.title || 'IRIS 답' });
+  $('#btn-side').onclick = () => Side.isOpen() ? Side.close() : Side.open(); $('#btn-gather').onclick = () => cur() && Gather.open();
   Mini.init({ ready: () => !!cur(), change: (on) => { if (on) { if (Settings.isOpen()) Settings.hide(); closeDrawer(); Ask.setBig(false); setMode('chat'); } } }); // 작은 창(12차)
-  Transcript.useStar((it) => Speak.btn(it) + Keeps.star(it)); // 모아 둔 답(P18 2026-12-16 7차)
+  Transcript.useStar((it) => Speak.btn(it) + Keeps.star(it) + AnswerPic.btn()); // 모아 둔 답(P18 2026-12-16 7차)
   Keeps.init({ headers: () => Profile.headers(), current: () => (cur() && !cur().locked ? cur() : null), sessions: () => sessions, go: openAt });
   document.addEventListener('iris:dash', () => toggleDash(true));
   // 두 AI 견주기 · 빠른 찾기 · 새로운 점(P18 2026-11-25 4차)
@@ -1171,6 +1187,9 @@
       ...[['', '작업목록 한 줄로'], ['folder', '작업목록 폴더별로 묶기'], ['date', '작업목록 날짜별로 묶기']].map(([g, name]) => ({ name, words: '정렬 그룹 오늘 어제', when: () => grouped() !== g, run: () => { Settings.setRailGroup(g); render(); } })),
       { name: '단축키 보기', key: 'Ctrl+/', words: '키보드 도움말', run: () => Keys.open() },
       { name: Mini.isOn() ? '원래 크기로' : '작은 창으로 띄우기', words: '항상 위 미니 겹쳐', when: () => Mini.can() && !!cur(), run: () => Mini.set(!Mini.isOn()) },
+      { name: Side.isOpen() ? '옆 대화 닫기' : '대화 두 개 나란히', words: '옆에 펴기 같이 보기 나눠', when: () => !!cur(), run: () => { setMode('chat'); $('#btn-side').click(); } },
+      { name: '링크와 그림 모아 보기', words: '주소 사진 인터넷 URL', when: () => !!cur(), run: () => { setMode('chat'); Gather.open(); } },
+      { name: '보내기 취소 켜고 끄기', words: '5초 되돌리기 실수 잘못', run: () => Settings.show('session') },
       { name: '메모 붙이기', words: '쪽지 노트 기록', when: () => !!cur(), run: () => { setMode('chat'); Memo.open(current); } },
       { name: '나중에 다시 보기', words: '알림 미루기 예약 리마인더', when: () => !!cur(), run: () => $('#btn-later').click() },
       { name: '화면 일부 찍어서 묻기', words: '캡처 스크린샷 그림', when: () => Quick.canShot(), run: () => Quick.shot() },
@@ -1190,7 +1209,7 @@
   Canvas.init({ composer: $('#composer-text') }); // 캔버스(P18) — AI 가 만드는 파일을 대화 옆에서 실시간으로
   // 개인 공간(P18): 잠긴 세션은 목록에서 빼고 개수만 칩에. 공간이 바뀌면 통로에 새 열쇠를 알리고, 지금 보던 세션이 남의 것이 되면 홈으로.
   function visibleOnly(list) { const all = Array.isArray(list) ? list : []; const vis = all.filter((s) => !s.locked); natural.clear(); vis.forEach((s, i) => natural.set(s.id, i)); try { Profile.setLockedCount(all.length - vis.length); } catch {} return vis; }
-  Profile.init({ onChange: () => { send({ type: 'profile', token: Profile.token() }); if (current && current !== 'preview') goHome(); Speak.stop(); Trash.close(); Keeps.reset(); render(); } });
+  Profile.init({ onChange: () => { send({ type: 'profile', token: Profile.token() }); if (current && current !== 'preview') goHome(); Speak.stop(); Side.close(); Gather.close(); AnswerPic.close(); Trash.close(); Keeps.reset(); render(); } });
   SubPanel.init({ send, current: () => current, onChange: (id) => { render(); if (id) Notify.onSubs(id, liveN(id), SubPanel.list(id).length, sessions.find(x => x.id === id)); } });
 
   // ---------- 각인(2026-09-10): 첫 실행 1회 `by SEJUN HAM` + 워드마크 두 번 클릭(Ctrl+Alt+I) = 별이 SEJUN HAM 으로 모임 ----------
