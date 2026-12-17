@@ -16,6 +16,7 @@ function createTranscript() {
   const tellTail = () => { if (followBottom) fresh = 0; tail?.({ low: followBottom, fresh, gap: root.scrollHeight - root.scrollTop - root.clientHeight }); };
   const toBottom = () => { if (!root) return; root.scrollTop = root.scrollHeight; followBottom = true; tellTail(); };
   let onAgain = null; // 질문 고쳐 다시 묻기(app/ask.js, P18 11차) — 메인 대화에만
+  let dress = null; // 긴 답의 목차와 접기(app/outline.js, P18 12차) — 메인 대화에만
   let starHtml = null; // 답 아래 별(app/keeps.js) — 메인 대화에만
   let lastNotice = null; // 합칠 수 있는 직전 작업 알림 줄(v2.79)
   // 요청·명령·알림이 아닌 항목 = 모델이 실제로 응답했다는 신호(첫 답변 도착 판정용). 알림은 응답이 아니다(v2.79).
@@ -202,7 +203,7 @@ function createTranscript() {
     const body = att ? text.slice(0, att.index) : text;
     el.innerHTML = `<div class="bubble">${md(body)}${att ? `<div class="attach-block">${att[1].split('\n').filter(Boolean).map(p => /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(p) ? `<img src="${fileUrl(p.trim())}" alt="" class="attach-thumb">` : `<code>${esc(p)}</code>`).join('')}</div>` : ''}</div>${embedsFor(body)}<span class="ts">${it.policy ? '<span class="pill">도구 세트 안내 포함</span> ' : ''}${timeOf(it.t)}${cls === 'assistant' && starHtml ? starHtml(it) : ''}${cls === 'user' && onAgain && body !== '[이미지]' ? `<button type="button" class="copy-btn" data-again title="고쳐서 다시 묻기" aria-label="고쳐서 다시 묻기">${window.Icons.svg('pencil', 14)}</button>` : ''}${copyBtnHtml()}</span>`;
     if (cls === 'user') el._again = { text: body, files: att ? att[1].split('\n').map((p) => p.trim()).filter(Boolean) : [] };
-    blocks(el); return bindCopy(el, body); // 요청문은 내가 쓴 글만(첨부 목록 제외), 답변은 전문
+    blocks(el); if (cls === 'assistant') dress?.(el, it, body); return bindCopy(el, body); // 요청문은 내가 쓴 글만(첨부 목록 제외), 답변은 전문
   }
   function stepNode(it) {
     const el = document.createElement('div'); el.className = `step ${it.kind}`;
@@ -450,6 +451,7 @@ function createTranscript() {
     let el = find();
     if (!el) for (const x of root.querySelectorAll('[data-i]')) { if (Number(x.dataset.i) <= i) el = x; }
     if (!el) return false;
+    window.Outline?.open(el);
     for (let d = el.parentElement?.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true;
     followBottom = false; el.scrollIntoView({ block: 'center' }); followBottom = false;
     el.classList.remove('found'); void el.offsetWidth; el.classList.add('found'); setTimeout(() => el.classList.remove('found'), 3200);
@@ -459,6 +461,16 @@ function createTranscript() {
   function showAll() { while (root && shown < items.length) showMore(); }
   /** 내가 보낸 요청 목록 { i, text } — 첨부 목록은 뺀 첫 글 */
   function questions() { return items.filter((it) => it.kind === 'user' && it.i != null).map((it) => ({ i: it.i, text: stripPasteMarks(it.text).replace(/\n\n\[첨부 파일\]\n[\s\S]+$/, '').replace(/\s+/g, ' ').trim().slice(0, 160) || '첨부 파일' })); }
+  /** 새 답 표시(P18 12차): 기록 번호 after 다음의 첫 답 앞에 「여기부터 새 답」 줄. after 가 없으면 줄만 지운다. go = 그 줄이 위로 벗어나 있으면 그리로. */
+  function markNew(after, go) {
+    root.querySelector('.new-line')?.remove(); if (after == null) return false;
+    while (shown < items.length && items[items.length - shown]?.i > after) showMore();
+    const el = [...root.querySelectorAll('.msg.assistant')].find((x) => Number(x.dataset.i) > after); if (!el) return false;
+    const d = document.createElement('div'); d.className = 'new-line'; d.textContent = '여기부터 새 답'; el.before(d);
+    if (go) { const gap = d.getBoundingClientRect().top - root.getBoundingClientRect().top; if (gap < 0) { root.scrollTop += gap - 14; followBottom = false; tellTail(); } } else if (followBottom) root.scrollTop = root.scrollHeight;
+    return true;
+  }
+  const lastI = () => items.at(-1)?.i ?? null;
   function unknownBanner(meta) {
     const n = meta?.unknown || 0; if (n === unknownCount) return; unknownCount = n;
     let b = root.querySelector('.unknown-banner');
@@ -474,7 +486,7 @@ function createTranscript() {
     if (b) { turn.steps.classList.remove('settled'); if (turn.count === 0 || activity) { turn.steps.hidden = false; showLive(liveText()); } }
     else { settleTurn(); if (turn.count === 0) turn.steps.hidden = true; }
   }
-  return { useStar: (f) => { starHtml = f; }, useAgain: (f) => { onAgain = f; }, useTail: (f) => { tail = f; }, toBottom, mount, render, append, reveal, showAll, questions, clear, prime, pend, md, setBusy, setSubagents, markSub, tick };
+  return { useOutline: (f) => { dress = f; }, markNew, lastI, useStar: (f) => { starHtml = f; }, useAgain: (f) => { onAgain = f; }, useTail: (f) => { tail = f; }, toBottom, mount, render, append, reveal, showAll, questions, clear, prime, pend, md, setBusy, setSubagents, markSub, tick };
 }
 // ---- 보조 작업 칩·서랍이 함께 쓰는 표기(2026-09-11) ----
 const SUB_STATUS_KO = { running: '작업 중', done: '완료', quiet: '조용함' };

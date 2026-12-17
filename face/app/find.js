@@ -30,6 +30,7 @@ window.Find = (() => {
     if (move && hits[at]) go(hits[at]);
   }
   function go(r) {
+    window.Outline?.open(r.startContainer);
     for (let d = r.startContainer.parentElement.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true;
     const a = r.getBoundingClientRect(), b = chat.getBoundingClientRect(); chat.scrollTop += a.top - b.top - b.height / 3;
   }

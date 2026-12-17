@@ -58,11 +58,11 @@ window.Notify = (() => {
   }
 
   // ---- 윈도 OS 알림(창이 뒤에 있을 때) ----
-  function osNotify({ id, title, sub }) {
+  function osNotify({ id, title, sub, silent = false }) {
     if (!('Notification' in window)) return;
     const fire = () => {
       try {
-        const n = new Notification(title, { body: sub || '', tag: `iris-${id || 'preview'}`, silent: false });
+        const n = new Notification(title, { body: sub || '', tag: `iris-${id || 'preview'}`, silent });
         n.onclick = () => { try { n.close(); } catch {} window.focus(); window.irisHost?.refocus?.().catch?.(() => {}); if (id) opts.onPick(id); };
       } catch {}
     };
@@ -90,7 +90,8 @@ window.Notify = (() => {
     const l = held; held = []; for (const x of l) if (x.run) x.run();
     const done = l.filter((x) => !x.run && (x.force || opts.enabled())); if (!done.length) return;
     const name = (x) => x.sess && !opts.known(x.id) ? '잠긴 대화' : x.title;
-    const os = (o) => { if (winAway() && opts.osEnabled()) osNotify(o); };
+    const ring = !!opts.ring?.(); // 고른 소리를 냈으면 윈도 알림은 소리 없이(두 번 울리지 않게)
+    const os = (o) => { if (winAway() && opts.osEnabled()) osNotify({ ...o, silent: ring }); };
     if (done.length === 1) { const o = { ...done[0], title: name(done[0]) }; push({ ...o, force: true, sticky: true }); return os(o); }
     const o = { id: null, title: `방해 금지 시간에 온 알림 ${done.length}개`, sub: done.slice(-5).map((x) => `${name(x)} — ${x.short || x.sub}`).join('\n') + (done.length > 5 ? `\n그 밖에 ${done.length - 5}개` : ''), status: done.some((x) => x.status === 'attention') ? 'attention' : 'idle' };
     const go = done.filter((x) => x.sess && opts.known(x.id)).slice(-3).map((x) => ({ label: x.title.length > 12 ? x.title.slice(0, 12) + '…' : x.title, run: () => opts.onPick(x.id) }));
@@ -131,7 +132,7 @@ window.Notify = (() => {
     const sub = [STATUS_KO[m.status] || m.status, subsTotal > 0 && `보조 ${subsTotal}개 포함`, took && `${took} 걸림`, combo].filter(Boolean).join(' · ');
     if (isQuiet() && !(m.status === 'attention' && opts.quiet().quietAsk)) { hold({ id: m.id, title, sub, status: m.status, sess: true, short: STATUS_KO[m.status] }); return; }
     push({ id: m.id, title, sub, status: m.status });
-    if (away && opts.osEnabled()) osNotify({ id: m.id, title, sub });
+    const ring = !!opts.ring?.(); if (away && opts.osEnabled()) osNotify({ id: m.id, title, sub, silent: ring });
   }
 
   /** 모듈(콘센트)이 부탁한 알림: 화면 알림 + 창이 뒤면 OS 알림. 내용은 모듈이 준 title·sub 뿐(코어는 아무것도 덧붙이지 않음). */
@@ -147,7 +148,7 @@ window.Notify = (() => {
   function preview() {
     const sample = { id: null, title: '예시 · 데이터 분석 보고서', sub: `${STATUS_KO.idle} · 2분 14초 걸림 · Claude Opus`, status: 'idle', force: true };
     push(sample);
-    if (opts.osEnabled()) osNotify(sample);
+    const ring = !!opts.ring?.(true); if (opts.osEnabled()) osNotify({ ...sample, silent: ring });
   }
   function init(o) { opts = { ...opts, ...o }; box(); setInterval(release, 15000); }
   return { init, onStatus, onSubs, push, preview, requestOs, external, isQuiet, release, seen, held: () => held.length };

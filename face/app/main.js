@@ -169,13 +169,13 @@
       else if (m.type === 'subtranscript') SubPanel.onTranscript(m);          // 서랍이 보고 있는 보조의 기록
       else if (m.type === 'bg') { bgMap.set(m.id, Array.isArray(m.list) ? m.list : []); render(); Notify.onSubs(m.id, liveN(m.id), SubPanel.list(m.id).length, sessions.find(x => x.id === m.id)); } // 배경 작업(v2.80)
       else if (m.type === 'sessions') { sessions = visibleOnly(m.list); render(); }
-      else if (m.type === 'status') { const s = sessions.find(x => x.id === m.id); if (s) { s.status = m.status; render(); if (m.id === current) Transcript.setBusy(m.status === 'busy'); Notify.onStatus(m, s, liveN(m.id)); } }
+      else if (m.type === 'status') { const s = sessions.find(x => x.id === m.id); if (s) { s.status = m.status; if (m.status === 'busy' || m.done) s.lastAt = Date.now(); Unread.done(m, current); render(); if (m.id === current) Transcript.setBusy(m.status === 'busy'); Notify.onStatus(m, s, liveN(m.id)); } }
       else if (m.type === 'replay') { if (m.id === current && term) { term.reset(); term.write(m.data); } }
       else if (m.type === 'output') { if (m.id === current && term) term.write(m.data); }
       else if (m.type === 'localai') LocalSetup.onJob(m.job);
       else if (m.type === 'backup') Backup.onChange(m);
       else if (m.type === 'schedule') { Schedule.onChange(); if (m.rested) Notify.external({ title: '내 몫을 다 써서 예약 하나를 쉬었어요', sub: '설정의 「예약」에서 다시 할 수 있는 때를 볼 수 있어요.', status: 'attention', force: true }); }
-      else if (m.type === 'transcript') { if (m.id === current) { if (m.reset) Transcript.render(m.items, m.meta); else Transcript.append(m.items, m.meta); afterTranscript(m.meta); Canvas.onItems(m.id, m.items, !!m.reset, cur()?.cwd); } }
+      else if (m.type === 'transcript') { if (m.id === current) { if (m.reset) Transcript.render(m.items, m.meta); else Transcript.append(m.items, m.meta); readNow(); afterTranscript(m.meta); Canvas.onItems(m.id, m.items, !!m.reset, cur()?.cwd); } }
       else if (m.type === 'activity') { if (m.id === current) { const s = cur(); if (s?.status === 'busy') Transcript.setBusy(true, m.text); } }
       else if (m.type === 'prompt') { const s = sessions.find(x => x.id === m.id); if (s) { s.prompt = m.prompt; if (m.id === current) Approval.render(s); } } // 확인 카드(v2.43): 노란불의 질문·선택지
       else if (m.type === 'agents') { AGENTS = m.agents; if (m.status) ACCT = m.status; renderSetup(); flushLead(); } // v2.76: 계정 수·프로그램 없음이 바뀜 → 버튼 옆 안내 다시 그림
@@ -189,24 +189,27 @@
   const ORDER_KEY = 'iris.order';
   const loadOrder = () => { try { const a = JSON.parse(localStorage.getItem(ORDER_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
   const saveOrder = () => { try { localStorage.setItem(ORDER_KEY, JSON.stringify(sessions.map(s => s.id))); } catch {} };
+  const natural = new Map(); // 데몬이 준 차례 — 날짜별·폴더별로 묶었다가 한 줄로 되돌리면 이 차례로(12차)
   function sortSessions() {
-    const order = loadOrder();
+    const order = loadOrder(), at = (s, i) => natural.get(s.id) ?? natural.size + i; sessions = sessions.map((s, i) => ({ s, k: at(s, i) })).sort((a, b) => a.k - b.k).map((x) => x.s);
     if (order.length) {
       const rank = new Map(order.map((id, i) => [id, i]));
       sessions = sessions.map((s, i) => ({ s, k: rank.has(s.id) ? rank.get(s.id) : order.length + i })).sort((a, b) => a.k - b.k).map(x => x.s);
     }
-    if (grouped()) { const first = new Map(); for (const s of sessions) { const g = groupOf(s); if (!first.has(g)) first.set(g, first.size); } sessions = sessions.map((s, i) => ({ s, i })).sort((a, b) => first.get(groupOf(a.s)) - first.get(groupOf(b.s)) || a.i - b.i).map((x) => x.s); } // 같은 폴더끼리 — 화면 차례와 Ctrl+1~9 가 같게
+    if (grouped() === 'date') sessions = sessions.map((s) => ({ s, d: dayOf(s) })).sort((a, b) => a.d - b.d).map((x) => x.s); // 같은 묶음 안 순서는 그대로
+    else if (grouped()) { const first = new Map(); for (const s of sessions) { const g = groupOf(s); if (!first.has(g)) first.set(g, first.size); } sessions = sessions.map((s, i) => ({ s, i })).sort((a, b) => first.get(groupOf(a.s)) - first.get(groupOf(b.s)) || a.i - b.i).map((x) => x.s); } // 같은 폴더끼리 — 화면 차례와 Ctrl+1~9 가 같게
     sessions = [...sessions.filter(s => s.pinned), ...sessions.filter(s => !s.pinned)]; // 고정(P18 2026-11-19)은 맨 위 묶음 — 묶음 안 순서는 끌어 놓은 순서 그대로
   }
   // 폴더별로 묶기(P18 2026-11-25 4차 6번): 작업목록 ▾ 에서 고름. 접은 폴더는 기억하고, 보고 있는 대화는 접혀 있어도 보인다.
-  const grouped = () => Settings.get().railGroup === 'folder';
-  const groupOf = (s) => String(s.cwd || '').replace(/[\\/]+$/, '').toLowerCase();
+  const grouped = () => { const g = Settings.get().railGroup; return g === 'folder' || g === 'date' ? g : ''; };
+  const dayOf = (s) => DayGroup.of(s.lastAt || s.startedAt); // 날짜별로(12차) — 마지막으로 주고받은 때
+  const groupOf = (s) => grouped() === 'date' ? `date:${dayOf(s)}` : String(s.cwd || '').replace(/[\\/]+$/, '').toLowerCase();
   let folded = new Set(); try { folded = new Set(JSON.parse(localStorage.getItem('iris.railFold') || '[]')); } catch {}
   function groupHead(list, s, from) {
     const g = groupOf(s), mine = sessions.slice(from).filter((x) => !x.pinned && groupOf(x) === g), shut = folded.has(g);
-    const st = mine.some((x) => viewStatus(x) === 'attention') ? 'attention' : mine.some((x) => viewStatus(x) === 'busy') ? 'busy' : '';
+    const st = mine.some((x) => viewStatus(x) === 'attention') ? 'attention' : mine.some((x) => viewStatus(x) === 'busy') ? 'busy' : '', byDay = grouped() === 'date', news = mine.some((x) => Unread.has(x.id));
     const h = document.createElement('li'); h.className = `sgroup sfold-h${shut ? ' shut' : ''}`;
-    h.innerHTML = `<button type="button" aria-expanded="${!shut}" title="${esc(s.cwd)}"><i aria-hidden="true">▾</i><span>${esc(shortPath(s.cwd))}</span>${shut && st ? `<span class="dot ${st}"></span>` : ''}<small>${mine.length}</small></button>`;
+    h.innerHTML = `<button type="button" aria-expanded="${!shut}" title="${byDay ? '' : esc(s.cwd)}"><i aria-hidden="true">▾</i><span>${byDay ? DayGroup.NAMES[dayOf(s)] : esc(shortPath(s.cwd))}</span>${shut && st ? `<span class="dot ${st}"></span>` : ''}${shut && news ? '<b class="snew" role="img" aria-label="새 답 있음"></b>' : ''}<small>${mine.length}</small></button>`;
     h.firstChild.onclick = () => { if (shut) folded.delete(g); else folded.add(g); try { localStorage.setItem('iris.railFold', JSON.stringify([...folded].slice(-200))); } catch {} render(); };
     list.appendChild(h);
   }
@@ -226,16 +229,16 @@
     const list = $('#session-list'); Tint.bar(sessions, render); const tinted = !!Tint.only(); // 색으로 모아 보는 동안은 묶음 머리 없이 그 색만(11차)
     if (!renaming) { list.innerHTML = ''; // 이름을 고치는 동안은 목록을 다시 그리지 않는다(상태 방송마다 입력칸이 날아가지 않게, v2.85)
     const pinnedN = sessions.filter(s => s.pinned).length; const byFolder = grouped(); let lastG = null;
-    for (const b of document.querySelectorAll('[data-group]')) b.setAttribute('aria-checked', String(b.dataset.group === (byFolder ? 'folder' : '')));
+    for (const b of document.querySelectorAll('[data-group]')) b.setAttribute('aria-checked', String(b.dataset.group === byFolder));
     sessions.forEach((s, i) => {
       // 고정 묶음 머리(P18 2026-11-19): 고정한 대화가 있을 때만 「고정됨」·「대화」 두 머리를 넣는다
       if (!Tint.shows(s)) return;
       if (!tinted && pinnedN && (i === 0 || (i === pinnedN && !byFolder))) { const h = document.createElement('li'); h.className = 'sgroup'; h.textContent = i === 0 ? '고정됨' : '대화'; list.appendChild(h); }
       if (!tinted && byFolder && !s.pinned) { const g = groupOf(s); if (g !== lastG) { lastG = g; groupHead(list, s, i); } if (folded.has(g) && s.id !== current) return; }
-      const li = document.createElement('li'); li.className = 'srow' + (s.id === current ? ' active' : '') + (s.pinned ? ' pinned' : ''); li.dataset.id = s.id; li.draggable = true; const tint = Tint.of(s.color); if (tint) { li.classList.add('tinted'); li.style.setProperty('--tint', tint[2]); }
+      const li = document.createElement('li'); li.className = 'srow' + (s.id === current ? ' active' : '') + (Unread.has(s.id) ? ' unread' : '') + (s.pinned ? ' pinned' : ''); li.dataset.id = s.id; li.draggable = true; const tint = Tint.of(s.color); if (tint) { li.classList.add('tinted'); li.style.setProperty('--tint', tint[2]); }
       li.innerHTML = `<span class="dot ${viewStatus(s)}" title="${statusText(s)}"></span>
-        <span class="sname" title="${esc(`${s.title || shortPath(s.cwd)}\n(두 번 클릭 · F2 = 이름 바꾸기)`)}"><span class="stitle">${esc(s.title || shortPath(s.cwd))}</span>${liveN(s.id) ? `<span class="subn${SubPanel.running(s.id) || bgN(s.id) ? '' : ' quiet'}" title="${esc([`살아 있는 보조 작업 ${SubPanel.alive(s.id)}개(실행 중 ${SubPanel.running(s.id)}) · 배경 작업 ${bgN(s.id)}개`, ...bgLines(s.id)].join('\n'))}">⁺${liveN(s.id)}</span>` : ''}</span><span class="sside"><span class="sidx"${s.pinned ? ' title="고정됨"' : ''}>${s.pinned ? Icons.svg('pin', 13) : i + 1 - (pinnedN && !s.pinned ? pinnedN : 0)}</span><button class="srename" title="이름 바꾸기 (F2)" aria-label="이름 바꾸기">${Icons.svg('pencil', 14)}</button><button class="smore" title="고정 · 이름 바꾸기 · 삭제 (오른쪽 클릭도 됨)" aria-label="메뉴">${Icons.svg('more', 14)}</button></span>
-        <span class="smeta"><span class="chip ${s.agent}">${AGENT_KO[s.agent]}</span> ${tint ? `<span class="stint">${tint[1]}</span> · ` : ''}${s.id !== current && Drafts.has(s.id) ? '<span class="sdraft" title="보내지 않은 글이 있어요">쓰던 글</span> · ' : ''}${s.title && !(byFolder && !s.pinned) ? `<span class="sfold" title="${esc(s.cwd)}">${esc(shortPath(s.cwd))}</span> · ` : ''}${esc(s.modelLabel || s.model)}${effTxt(esc(s.effort || ''))}${permText(s) ? ' · ' + esc(permText(s)) : ''} · ${statusText(s)}</span>`;
+        <span class="sname" title="${esc(`${s.title || shortPath(s.cwd)}\n(두 번 클릭 · F2 = 이름 바꾸기)`)}"><span class="stitle">${esc(s.title || shortPath(s.cwd))}</span>${Unread.has(s.id) ? '<b class="snew" role="img" aria-label="새 답 있음" title="새 답이 있어요"></b>' : ''}${liveN(s.id) ? `<span class="subn${SubPanel.running(s.id) || bgN(s.id) ? '' : ' quiet'}" title="${esc([`살아 있는 보조 작업 ${SubPanel.alive(s.id)}개(실행 중 ${SubPanel.running(s.id)}) · 배경 작업 ${bgN(s.id)}개`, ...bgLines(s.id)].join('\n'))}">⁺${liveN(s.id)}</span>` : ''}</span><span class="sside"><span class="sidx"${s.pinned ? ' title="고정됨"' : ''}>${s.pinned ? Icons.svg('pin', 13) : i + 1 - (pinnedN && !s.pinned ? pinnedN : 0)}</span><button class="srename" title="이름 바꾸기 (F2)" aria-label="이름 바꾸기">${Icons.svg('pencil', 14)}</button><button class="smore" title="고정 · 이름 바꾸기 · 삭제 (오른쪽 클릭도 됨)" aria-label="메뉴">${Icons.svg('more', 14)}</button></span>
+        <span class="smeta"><span class="chip ${s.agent}">${AGENT_KO[s.agent]}</span> ${tint ? `<span class="stint">${tint[1]}</span> · ` : ''}${s.id !== current && Drafts.has(s.id) ? '<span class="sdraft" title="보내지 않은 글이 있어요">쓰던 글</span> · ' : ''}${s.title && !(byFolder === 'folder' && !s.pinned) ? `<span class="sfold" title="${esc(s.cwd)}">${esc(shortPath(s.cwd))}</span> · ` : ''}${esc(s.modelLabel || s.model)}${effTxt(esc(s.effort || ''))}${permText(s) ? ' · ' + esc(permText(s)) : ''} · ${statusText(s)}</span>`;
       li.onclick = () => { if (s.id === current && setupMode === 'new') return; select(s.id); }; // 이미 보는 줄은 다시 그리지 않는다 — 두 번 클릭의 둘째 클릭이 사라진 줄에 떨어지지 않게(v2.85)
       li.querySelector('.srename').onclick = (e) => { e.stopPropagation(); startRename(s.id, li.querySelector('.stitle')); }; // 연필(v2.86) = 선택하지 않고 그 자리에서 고친다
       li.querySelector('.smore').onclick = (e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); RowMenu.open(s.id, r.right, r.bottom + 4); }; // ⋯ 줄 메뉴(P18 2026-11-19)
@@ -251,6 +254,7 @@
     $('#rail-count').textContent = sessions.length ? `${sessions.length}` : '';
     const endedN = endedSessions().length; $('#btn-clean').hidden = !endedN; $('#btn-clean').title = `${tinted ? `「${Tint.name(Tint.only())}」 색 중 ` : ''}끝난 대화 ${endedN}개를 목록에서 지우기(고정한 대화는 남김)`;
     if (current && current !== 'preview' && !cur()) current = null;
+    if (!cur()) Mini.set(false);
     $('#view').hidden = !current;
     IrisStars.setDim(!!current);
     IrisStars.setEnergy(sessions.some(s => s.status === 'busy' || viewStatus(s) === 'delegated') ? 0.7 : 0);
@@ -398,13 +402,22 @@
   });
 
   // ---------- 세션 선택 / 새 요청 모드 ----------
-  function select(id) { current = id; const pickd = sessions.find(x => x.id === id); if (pickd && !Tint.shows(pickd)) Tint.all(); Notify.seen(id); setupMode = 'new'; Canvas.onSession(id, sessions.find(x => x.id === id)?.cwd); ensureTerm(); render(); attach(id); SubPanel.onSession(id); if (mode === 'term') term.focus(); else $('#composer-text').focus(); }
+  // 새 답 표시(12차 3번, app/unread.js): newAt = 안 읽은 채로 연 대화의 「어디까지 읽었나」
+  let newAt = null, awayMark = false;
+  function readNow() { // 글이 새로 붙은 뒤: 보고 있으면 여기까지 읽음, 창이 뒤에 있으면 마지막으로 본 곳 다음에 줄
+    if (!current || current === 'preview') return;
+    if (Unread.here()) { awayMark = false; Unread.read(current, Transcript.lastI()); } else if (!awayMark) awayMark = Transcript.markNew(Unread.at(current), false);
+  }
+  const backHere = () => { if (!current || current === 'preview' || !Unread.here()) return; awayMark = false; const had = Unread.has(current); Unread.read(current, Transcript.lastI()); if (had) render(); };
+  addEventListener('focus', backHere); document.addEventListener('visibilitychange', backHere);
+  let today = new Date().toDateString(); setInterval(() => { const d = new Date().toDateString(); if (d !== today) { today = d; if (grouped() === 'date') render(); } }, 60000); // 자정을 넘기면 날짜 묶음을 다시
+  function select(id) { current = id; awayMark = false; newAt = Unread.has(id) ? Unread.at(id) : null; Unread.read(id); const pickd = sessions.find(x => x.id === id); if (pickd && !Tint.shows(pickd)) Tint.all(); Notify.seen(id); setupMode = 'new'; Canvas.onSession(id, sessions.find(x => x.id === id)?.cwd); ensureTerm(); render(); attach(id); SubPanel.onSession(id); if (mode === 'term') term.focus(); else $('#composer-text').focus(); }
   function goHome() { current = null; setupMode = 'new'; Canvas.onSession(null); send({ type: 'detach' }); SubPanel.onSession(null); Transcript.clear(); Approval.render(null); render(); $('#composer-text').focus(); }
   let revealTo = null; // 지난 대화 검색에서 고른 자리 { id, i }
   function attach(id) { send({ type: 'attach', id }); setTimeout(doFit, 50); loadTranscript(id); }
   async function loadTranscript(id) {
     Transcript.clear(); $('#vh-usage').textContent = ''; $('#vh-mwarn').hidden = true; $('#activity').hidden = true;
-    try { const j = await api('GET', `/api/sessions/${id}/transcript`); if (id !== current) return; Transcript.render(j.items || [], j.meta); if (revealTo?.id === id) { const r = revealTo; revealTo = null; requestAnimationFrame(() => Transcript.reveal(r.i)); } Transcript.setBusy(cur()?.status === 'busy'); afterTranscript(j.meta); Canvas.onItems(id, j.items || [], true, cur()?.cwd); } catch (e) { console.warn('transcript', e); }
+    try { const j = await api('GET', `/api/sessions/${id}/transcript`); if (id !== current) return; Transcript.render(j.items || [], j.meta); if (newAt != null) { Transcript.markNew(newAt, revealTo?.id !== id); newAt = null; } if (Unread.here()) Unread.read(id, Transcript.lastI()); if (revealTo?.id === id) { const r = revealTo; revealTo = null; requestAnimationFrame(() => Transcript.reveal(r.i)); } Transcript.setBusy(cur()?.status === 'busy'); afterTranscript(j.meta); Canvas.onItems(id, j.items || [], true, cur()?.cwd); } catch (e) { console.warn('transcript', e); }
   }
   // 컨텍스트 사용률 = 마지막 요청의 입력 토큰 ÷ 컨텍스트 창(코덱스는 기록값, 클로드는 모델 추정)
   // 🔴 모델 이름 = 실제 모델(v2.102, 사용자 지정): 세션 기록의 실제 응답 모델이 고른 모델과 다르면 머리에 경고.
@@ -712,7 +725,7 @@
   Drafts.init({ textarea: ta, files: attachments, profile: () => Profile.me()?.id || '', onLoad: () => { autoGrow(); renderAttach(); try { History.reset(); } catch {} } });
   function autoGrow() { if (Ask.isBig()) { ta.style.height = Ask.height() + 'px'; return; } ta.style.height = 'auto'; ta.style.height = Math.min(190, ta.scrollHeight) + 'px'; }
   // 고른 글로 묻기 · 질문 고쳐 다시 묻기 · 입력창 크게(P18 11차, app/ask.js)
-  Ask.init({ textarea: ta, grow: autoGrow, key: () => Drafts.key(), can: () => mode === 'chat' && ![Dialog, Zoom, Settings, Search, Keeps, Trash, Palette, Compare, Tutorial, FolderPicker].some((x) => x.isOpen()),
+  Ask.init({ textarea: ta, grow: autoGrow, key: () => Drafts.key(), can: () => mode === 'chat' && ![Dialog, Zoom, Settings, Search, Keeps, Trash, Keys, Palette, Compare, Tutorial, FolderPicker].some((x) => x.isOpen()),
     attach: (paths) => { for (const p of paths) if (!attachments.some((a) => a.path === p)) attachments.push({ name: p.split(/[\\/]/).pop(), path: p }); renderAttach(); Drafts.stash(); },
     note: (t) => Notify.push({ title: t, sub: '', status: 'idle', force: true }) });
   Transcript.useAgain(Ask.again);
@@ -735,7 +748,7 @@
       History.push(typed);
       if (s) {
         const sent = await api('POST', `/api/sessions/${s.id}/send`, { text });
-        if (cur()?.id === s.id) Transcript.pend(text); // 터미널처럼 보낸 즉시 요청문 + "요청 전달 중"을 그린다(기록파일을 기다리지 않음)
+        if (cur()?.id === s.id) { Transcript.markNew(null); Transcript.pend(text); } // 터미널처럼 보낸 즉시 요청문 + "요청 전달 중"을 그린다(기록파일을 기다리지 않음)
         // 끝난 대화였으면 데몬이 다시 열며 보냈다(P18) — 조용히 지나가지 않고 한 줄 알린다
         if (sent?.resumed) Notify.push({ title: '끝난 대화를 다시 열었어요', sub: '보낸 글이 첫 요청으로 들어갑니다. 여는 데 몇 초 걸려요.', status: 'idle', force: true });
       } else {
@@ -1023,7 +1036,7 @@
     if (Ask.close()) return;                           // 「이 부분 묻기」 단추 = 감추기만(중단 아님)
     if (Menu.close()) return;                          // ⋯ · 첨부 작은 메뉴
     if (Templates.close() || ChatExport.close()) return; // 서식함 · 내보내기 작은 창
-    if (Palette.close()) return;                       // 빠른 찾기(Ctrl+K)
+    if (Palette.close() || Keys.close()) return;       // 빠른 찾기(Ctrl+K) · 단축키(Ctrl+/)
     if (Compare.isOpen()) { Compare.close(); return; } // 두 AI 견주기 = 닫기만(대화는 계속)
     if (Keeps.close() || Trash.close()) return;        // 모아 둔 답 · 최근 지운 대화
     if (Search.close()) return;                        // 지난 대화 검색 = 닫기만
@@ -1057,10 +1070,10 @@
   }, 0));
 
   // ---------- 꾸미기 설정 + 사용량 배터리 (app/settings.js) ----------
-  Settings.init({ liveCount: () => liveSessions().length, sessionCount: () => sessions.length, onShow: () => closeDrawer() }); // 서랍은 한 번에 하나 — 설정을 열면 대시보드·모듈 서랍은 닫는다
+  Settings.init({ liveCount: () => liveSessions().length, sessionCount: () => sessions.length, onShow: () => { closeDrawer(); Mini.set(false); } }); // 서랍은 한 번에 하나 — 설정을 열면 대시보드·모듈 서랍은 닫는다
   // ---------- 작업 완료 알림(app/notify.js, 2026-09-11): 데몬 status(done) → 오른쪽 아래 작은 알림(+창이 뒤면 OS 알림). 누르면 그 세션으로. ----------
   MemGauge.init({ notify: (n) => Notify.push(n), pick: (id) => { if (sessions.some(s => s.id === id)) select(id); } }); // 메모리 계기판(v2.78)
-  Notify.init({ onPick: (id) => { if (String(id).startsWith('mod:')) { openModule(String(id).split(':')[1]); return; } if (sessions.some(s => s.id === id)) select(id); }, current: () => current, enabled: () => Settings.get().notifyDone !== false, osEnabled: () => Settings.get().notifyOs !== false, quiet: () => Settings.get(), known: (id) => sessions.some(s => s.id === id) });
+  Notify.init({ onPick: (id) => { if (String(id).startsWith('mod:')) { openModule(String(id).split(':')[1]); return; } if (sessions.some(s => s.id === id)) select(id); }, current: () => current, enabled: () => Settings.get().notifyDone !== false, osEnabled: () => Settings.get().notifyOs !== false, quiet: () => Settings.get(), ring: (force) => Chime.play(Settings.get().sound, Settings.get().soundVol, force), known: (id) => sessions.some(s => s.id === id) });
   // ---------- 보조 작업(서브에이전트) 칩·서랍(app/subagents.js, 2026-09-11): 목록이 바뀌면 작업목록의 ⁺N을 다시 그린다 ----------
   // v2.40: 실행 중인 보조 수가 바뀌면 겉보기 상태(보조 작업 중)도 바뀌고, 보류해 둔 완료 알림의 해소 여부를 Notify가 판단한다.
   Approval.init({ send, current: () => current, onTerm: () => setMode('term') }); // 확인 카드(v2.43)
@@ -1088,7 +1101,10 @@
   Transcript.useTail(({ low, fresh, gap }) => { const b = $('#jump'); b.hidden = low || (!fresh && gap < 160); b.classList.toggle('new', fresh > 0); b.textContent = fresh ? `새 답 ${fresh}개 ↓` : '맨 아래로 ↓'; }); $('#jump').onclick = () => { Transcript.toBottom(); ta.focus(); }; // 맨 아래로(10차)
   Trash.init({ headers: () => Profile.headers(), onBack: async (sid) => { sessions = await api('GET', '/api/sessions'); render(); if (sid) select(sid); } }); // 지운 대화 되돌리기(10차)
   Speak.init({ current: () => current }); // 답 읽어 주기(9차)
-  Find.init({ current: () => current, can: () => !!current && mode === 'chat' && ![Dialog, Zoom, Settings, Search, Keeps, Trash, Palette, Compare, Tutorial, FolderPicker].some((x) => x.isOpen()) }); // 대화 안에서 찾기(9차)
+  Find.init({ current: () => current, can: () => !!current && mode === 'chat' && ![Dialog, Zoom, Settings, Search, Keeps, Trash, Keys, Palette, Compare, Tutorial, FolderPicker].some((x) => x.isOpen()) }); // 대화 안에서 찾기(9차)
+  Transcript.useOutline(Outline.dress); Outline.init({ chat: $('#chat'), key: () => cur()?.sessionId || current }); // 긴 답의 목차와 접기(12차)
+  Keys.init({ can: () => mode !== 'term' && !Dialog.isOpen() && !Tutorial.isOpen(), has: (k) => k === 'dash' ? dashEnabled : !!window.irisHost }); // 단축키 한눈에(12차)
+  Mini.init({ ready: () => !!cur(), change: (on) => { if (on) { if (Settings.isOpen()) Settings.hide(); closeDrawer(); Ask.setBig(false); setMode('chat'); } } }); // 작은 창(12차)
   Transcript.useStar((it) => Speak.btn(it) + Keeps.star(it)); // 모아 둔 답(P18 2026-12-16 7차)
   Keeps.init({ headers: () => Profile.headers(), current: () => (cur() && !cur().locked ? cur() : null), sessions: () => sessions, go: openAt });
   document.addEventListener('iris:dash', () => toggleDash(true));
@@ -1125,7 +1141,10 @@
       { name: Canvas.isOpen() ? '캔버스 닫기' : '캔버스 열기', key: 'Ctrl+Shift+K', words: '미리보기 문서 파일', when: () => !!cur(), run: () => Canvas.show(!Canvas.isOpen(), { user: true }) },
       { name: '대화 내보내기', words: '한글 워드 저장 파일', when: () => !!cur(), run: () => $('#btn-export').click() },
       { name: '자주 쓰는 요청', words: '서식함', run: () => Templates.open() },
-      { name: grouped() ? '작업목록 한 줄로' : '작업목록 폴더별로 묶기', words: '정렬 그룹', run: () => { Settings.setRailGroup(grouped() ? '' : 'folder'); render(); } },
+      ...[['', '작업목록 한 줄로'], ['folder', '작업목록 폴더별로 묶기'], ['date', '작업목록 날짜별로 묶기']].map(([g, name]) => ({ name, words: '정렬 그룹 오늘 어제', when: () => grouped() !== g, run: () => { Settings.setRailGroup(g); render(); } })),
+      { name: '단축키 보기', key: 'Ctrl+/', words: '키보드 도움말', run: () => Keys.open() },
+      { name: Mini.isOn() ? '원래 크기로' : '작은 창으로 띄우기', words: '항상 위 미니 겹쳐', when: () => Mini.can() && !!cur(), run: () => Mini.set(!Mini.isOn()) },
+      { name: '알림 소리', words: '벨 종 효과음', run: () => Settings.show('notify') },
       { name: '작업목록 접기/펴기', key: 'Ctrl+B', words: '사이드바', run: () => $('#btn-rail').click() },
       { name: '끝난 대화 지우기', words: '정리 청소', when: () => endedSessions().length > 0, run: cleanEnded },
       { name: '대시보드', key: 'Ctrl+D', words: '사용량 한도 계정', when: () => dashEnabled, run: () => toggleDash(true) },
@@ -1136,10 +1155,10 @@
       { name: '튜토리얼 다시 보기', words: '처음 배우기', run: () => Tutorial.open({ replay: true }) },
       { name: '글자 크게', key: 'Ctrl++', words: '확대', run: () => Settings.fontStep(10) }, { name: '글자 작게', key: 'Ctrl+-', words: '축소', run: () => Settings.fontStep(-10) },
     ] });
-  WhatsNew.init({ go: (g) => { if (g === 'palette') Palette.open(); else if (g === 'keeps') Keeps.open(); else if (g === 'trash') Trash.open(); else if (g === 'local') openLocal(); else if (g === 'compare') Compare.open(); else if (g === 'health') { Settings.show('about'); Settings.healthCheck(); } else Settings.show(g); } });
+  WhatsNew.init({ go: (g) => { if (g === 'palette') Palette.open(); else if (g === 'keeps') Keeps.open(); else if (g === 'trash') Trash.open(); else if (g === 'keys') Keys.open(); else if (g === 'local') openLocal(); else if (g === 'compare') Compare.open(); else if (g === 'health') { Settings.show('about'); Settings.healthCheck(); } else Settings.show(g); } });
   Canvas.init({ composer: $('#composer-text') }); // 캔버스(P18) — AI 가 만드는 파일을 대화 옆에서 실시간으로
   // 개인 공간(P18): 잠긴 세션은 목록에서 빼고 개수만 칩에. 공간이 바뀌면 통로에 새 열쇠를 알리고, 지금 보던 세션이 남의 것이 되면 홈으로.
-  function visibleOnly(list) { const all = Array.isArray(list) ? list : []; const vis = all.filter((s) => !s.locked); try { Profile.setLockedCount(all.length - vis.length); } catch {} return vis; }
+  function visibleOnly(list) { const all = Array.isArray(list) ? list : []; const vis = all.filter((s) => !s.locked); natural.clear(); vis.forEach((s, i) => natural.set(s.id, i)); try { Profile.setLockedCount(all.length - vis.length); } catch {} return vis; }
   Profile.init({ onChange: () => { send({ type: 'profile', token: Profile.token() }); if (current && current !== 'preview') goHome(); Speak.stop(); Trash.close(); Keeps.reset(); render(); } });
   SubPanel.init({ send, current: () => current, onChange: (id) => { render(); if (id) Notify.onSubs(id, liveN(id), SubPanel.list(id).length, sessions.find(x => x.id === id)); } });
 

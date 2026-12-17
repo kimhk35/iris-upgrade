@@ -88,7 +88,9 @@ const send = (ws, obj) => { if (ws.readyState === 1) ws.send(JSON.stringify(obj)
 // 개인 공간(P18): 공간 주인이 있는 세션은 그 공간 열쇠를 든 화면에만 내용을 보낸다(잠긴 화면에는 「잠긴 세션」 껍데기만)
 const profiles = new Profiles({ file: path.join(STATE, 'profiles.json') });
 const canSee = (rec, pid) => !rec?.owner || rec.owner === pid;
-const listFor = (pid) => sm.list().map((r) => (canSee(r, pid) ? { ...r } : { id: r.id, owner: r.owner, locked: true, status: r.status, agent: r.agent, createdAt: r.createdAt }));
+// 마지막으로 주고받은 때(날짜별로 묶기, P18 12차) — lastOutputAt 은 화면 크기만 바뀌어도 움직여 쓰지 않는다
+const talkedAt = (id) => { const l = tails.get(id)?.items || []; for (let i = l.length - 1; i >= 0; i--) if (l[i].t && (l[i].kind === 'user' || l[i].kind === 'assistant')) return Date.parse(l[i].t) || undefined; };
+const listFor = (pid) => sm.list().map((r) => (canSee(r, pid) ? { ...r, lastAt: talkedAt(r.id) } : { id: r.id, owner: r.owner, locked: true, status: r.status, agent: r.agent, createdAt: r.createdAt }));
 const broadcast = (obj) => { const rec = obj && obj.id ? sm.get(obj.id) : null; for (const c of clients) if (!rec?.owner || canSee(rec, c.profile)) send(c, obj); };
 const broadcastSessions = () => { for (const c of clients) send(c, { type: 'sessions', list: listFor(c.profile) }); };
 const publicList = () => listFor(null);
@@ -236,6 +238,7 @@ function tailFor(rec) {
   if (!tl || tl.file !== rec.recordPath) { tl = new TranscriptTail(rec.recordPath, rec.agent); tails.set(rec.id, tl); }
   return tl;
 }
+let firstRead = null;
 function pumpTail(rec) {
   const tl = tailFor(rec); if (!tl) return null;
   tl.polledAt = Date.now();
@@ -243,6 +246,7 @@ function pumpTail(rec) {
   let items; try { items = tl.poll(); } catch { return tl; }
   if (seen && !tl.reset) for (const it of items) { const names = it.kind === 'user' ? docMentions(it.text) : it.kind === 'tool' ? it.docs : null; if (names?.length) { try { docVersions.keepMentioned(rec.cwd, names, STATE); } catch {} } } // AI 가 고치기 전 판(docversions.mjs)
   syncTitle(rec, tl);
+  if (!seen && items.length) { clearTimeout(firstRead); firstRead = setTimeout(broadcastSessions, 400); } // 옛 기록을 처음 읽어 마지막 때를 알게 됨
   if (tl.reset) { tl.reset = false; broadcast({ type: 'transcript', id: rec.id, reset: true, items: tl.items, meta: tailMeta(tl) }); return tl; }
   if (items.length) for (const c of clients) if (c.attached === rec.id) send(c, { type: 'transcript', id: rec.id, items, meta: tailMeta(tl) });
   return tl;

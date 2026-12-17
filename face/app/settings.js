@@ -8,7 +8,7 @@ window.Settings = (() => {
   const BRAND = { name: 'IRIS', mark: 'cube', font: 'segoe-script', markSpeed: 2 }; // 고정 정체성 — 설정에서 바꿀 수 없다
   // 권한 기본값(2026-09-14 사용자 결정): 새 설치는 처음부터 최대 권한 — Claude 「전부 허용」, Codex 「묻지 않음」+「전체 접근」. 저장된 설정이 있으면 그 값이 우선.
   // intro = 켤 때마다 시작 인트로(P18, 2026-11-10 사용자 결정) · math = 수학 무대 값(속도·수식 표시·무대별 모양 값 — 표는 stars.js IRIS_MATH)
-  const DEF = { theme: 'indigo', stage: 'sphere', density: 1, pauseWhenDim: true, intro: true, sharePeople: 1, shareStop: true, privacyCheck: true, docVersions: true, fontScale: 100, railGroup: '', math: { speed: 1, formula: true, params: {} }, permission: 'bypassPermissions', approval: 'never', sandbox: 'danger-full-access', notifyDone: true, notifyOs: true, quietOn: false, quietFrom: '22:00', quietTo: '07:00', quietAsk: false, dayNight: false, dayFrom: '07:00', nightFrom: '19:00', dayTheme: 'paper', nightTheme: 'indigo', readWidth: '', readLine: '' }; // pauseWhenDim 기본 켬(2026-09-12 발열 사건): 저장된 설정이 있으면 그 값이 우선
+  const DEF = { theme: 'indigo', stage: 'sphere', density: 1, pauseWhenDim: true, intro: true, sharePeople: 1, shareStop: true, privacyCheck: true, docVersions: true, fontScale: 100, railGroup: '', math: { speed: 1, formula: true, params: {} }, permission: 'bypassPermissions', approval: 'never', sandbox: 'danger-full-access', notifyDone: true, notifyOs: true, quietOn: false, quietFrom: '22:00', quietTo: '07:00', quietAsk: false, dayNight: false, dayFrom: '07:00', nightFrom: '19:00', dayTheme: 'paper', nightTheme: 'indigo', readWidth: '', readLine: '', sound: '', soundVol: 50 }; // pauseWhenDim 기본 켬(2026-09-12 발열 사건): 저장된 설정이 있으면 그 값이 우선
   let cfg = { ...DEF }, health = null, open = false, themeKeys = new Set(), agents = null, previews = [], opts = {};
   const destroyPreviews = () => { for (const p of previews) { try { p.destroy(); } catch {} } previews = []; };
 
@@ -152,7 +152,7 @@ window.Settings = (() => {
     $('#st-pause').checked = !!cfg.pauseWhenDim;
     $('#st-root').textContent = health?.root || '';
     // 알림(2026-09-11): 작업 완료 알림 켬/끔 · 창이 뒤에 있을 때 OS 알림
-    $('#st-notify').checked = cfg.notifyDone !== false; $('#st-notify-os').checked = cfg.notifyOs !== false; $('#st-notify-os').disabled = cfg.notifyDone === false;
+    $('#st-notify').checked = cfg.notifyDone !== false; $('#st-notify-os').checked = cfg.notifyOs !== false; $('#st-notify-os').disabled = cfg.notifyDone === false; renderSound();
     renderQuiet(); renderDayNight();
     // 끊긴 세션 이어 열기(autoResume, 기본 켬): 데몬 환경 변수 IRIS_FACE_AUTO_RESUME 가 있으면 그 값이 이기므로 스위치를 잠그고 까닭을 보인다
     const arEnv = health?.autoResume?.source === 'env';
@@ -550,7 +550,11 @@ window.Settings = (() => {
   }
   function pick(patch) { Object.assign(cfg, patch); applyAll(); save(); renderPanel(); }
   /** 계정 공유 사람 수(1~50) — 설정 칸과 머리줄 「계정 공유」 작은 창(main.js TeamPop)이 같은 길로 저장한다. */
-  function setRailGroup(v) { pick({ railGroup: v === 'folder' ? 'folder' : '' }); }
+  function setRailGroup(v) { pick({ railGroup: ['folder', 'date'].includes(v) ? v : '' }); }
+  function renderSound() { // 알림 소리(P18 12차, app/chime.js)
+    const s = $('#st-sound'); if (!s.options.length) s.innerHTML = '<option value="">소리 없음</option>' + Object.entries(Chime.LIST).map(([k, x]) => `<option value="${k}">${x[0]}</option>`).join('');
+    const off = cfg.notifyDone === false; s.value = Chime.LIST[cfg.sound] ? cfg.sound : ''; s.disabled = off; $('#st-sound-vol').value = cfg.soundVol ?? 50; $('#st-sound-vol').disabled = $('#st-sound-play').disabled = off || !s.value;
+  }
   function setSharePeople(n) {
     const v = Math.max(1, Math.min(50, Math.round(Number(n) || 1)));
     const inp = $('#st-people'); if (inp) inp.value = v;
@@ -601,6 +605,8 @@ window.Settings = (() => {
     $('#st-quiet').addEventListener('change', (e) => { pick({ quietOn: e.target.checked }); Notify.release(); });
     $('#st-quiet-ask').addEventListener('change', (e) => pick({ quietAsk: e.target.checked }));
     for (const [id, k] of [['#st-quiet-from', 'quietFrom'], ['#st-quiet-to', 'quietTo']]) { $(id).addEventListener('change', (e) => { if (e.target.value) { pick({ [k]: e.target.value }); Notify.release(); } }); $(id).addEventListener('blur', renderQuiet); }
+    const hear = () => Chime.play(cfg.sound, cfg.soundVol, true);
+    $('#st-sound').addEventListener('change', (e) => { pick({ sound: e.target.value }); hear(); }); $('#st-sound-vol').addEventListener('change', (e) => { pick({ soundVol: Number(e.target.value) }); hear(); }); $('#st-sound-play').onclick = hear;
     $('#st-notify-test').onclick = () => Notify.preview();
     fetch('/api/agents').then(r => r.json()).then((a) => { agents = a; if (open) renderPanel(); }).catch(() => {});
     $('#st-mods').addEventListener('click', (e) => { const b = e.target.closest('button[data-act]'); if (!b) return; modAct(b.closest('[data-mod]').dataset.mod, b.dataset.act); });

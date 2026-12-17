@@ -86,8 +86,27 @@ function workArea(bounds) { try { return (bounds ? screen.getDisplayMatching(bou
 function fitMinimumSize() {
   if (!win || win.isDestroyed()) return;
   const wa = workArea(win.getBounds()); if (!wa) return;
-  win.setMinimumSize(Math.min(BASE.minWidth, wa.width), Math.min(BASE.minHeight, wa.height));
+  const min = mini ? MINI : BASE; win.setMinimumSize(Math.min(min.minWidth, wa.width), Math.min(min.minHeight, wa.height));
 }
+// 작은 창(P18 2026-12-17 12차): 보던 대화만 남겨 화면 오른쪽 아래에, 다른 창 위에 둔다. mini = 돌아갈 자리 { b, max }
+const MINI = { width: 400, height: 600, minWidth: 320, minHeight: 360 };
+let mini = null, miniSize = null, miniPin = null;
+const pinMini = () => { if (mini && win && !win.isDestroyed() && !win.isMinimized() && !win.isAlwaysOnTop()) { win.setAlwaysOnTop(false); win.setAlwaysOnTop(true, 'pop-up-menu'); } }; // 「맨 위」가 풀린 채 남는 일이 있다(2026-12-17 시험, 원인 모름 — 단계를 floating 에서 바꿔도 같았음). 켜기만 다시 하면 안 먹고, 껐다 켜면 먹었다.
+function setMini(on) {
+  if (!win || win.isDestroyed() || on === !!mini) return !!mini;
+  if (on) {
+    const wa = screen.getDisplayMatching(win.getBounds()).workArea; mini = { b: win.getNormalBounds(), max: win.isMaximized() }; if (mini.max) win.unmaximize();
+    const w = Math.min(miniSize?.width || MINI.width, wa.width), h = Math.min(miniSize?.height || MINI.height, wa.height);
+    fitMinimumSize(); win.setMaximizable(false); win.setBounds({ x: wa.x + wa.width - w - 16, y: wa.y + wa.height - h - 16, width: w, height: h }); win.setAlwaysOnTop(true, 'pop-up-menu'); clearInterval(miniPin); miniPin = setInterval(pinMini, 1000); setTimeout(pinMini, 150);
+  } else {
+    clearInterval(miniPin); miniPin = null;
+    const { b, max } = mini; miniSize = win.getBounds(); mini = null; win.setAlwaysOnTop(false); win.setMaximizable(true);
+    const wa = screen.getDisplayMatching(b).workArea, w = Math.min(b.width, wa.width), h = Math.min(b.height, wa.height); // 그사이 모니터를 뺐어도 화면 안으로
+    win.setBounds({ x: Math.max(wa.x, Math.min(b.x, wa.x + wa.width - w)), y: Math.max(wa.y, Math.min(b.y, wa.y + wa.height - h)), width: w, height: h }); fitMinimumSize(); if (max) win.maximize();
+  }
+  return !!mini;
+}
+ipcMain.handle('iris:mini', (_e, on) => setMini(!!on));
 
 function createWindow() {
   const wa = workArea() || { width: BASE.width, height: BASE.height };
@@ -162,6 +181,7 @@ function askPage(channel, ackMs = 1500) {
   });
 }
 async function requestClose() {
+  if (mini && !quitFlow) { setMini(false); sendPage('iris:mini-now', false); return; } // 작은 창의 × = 원래 크기로만(작은 창을 닫으려다 IRIS 가 꺼지지 않게)
   if (quitFlow || closeAsking) return;  // 이미 묻는 중·종료 중이면 연속 × 는 무시
   closeAsking = true;
   let go = true;
