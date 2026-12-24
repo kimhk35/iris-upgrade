@@ -1,0 +1,11 @@
+# Vercel serves homepage/site only (see vercel.json).
+# pdf-engine-mcp/server.py is a stdio MCP server, not a web app;
+# excluding it stops Vercel Python detection from failing the build
+# with: Found server.py but it does not export a top-level "app"...
+pdf-engine-mcp
+installer
+face
+manual
+messenger
+release-site
+skills
