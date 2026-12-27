@@ -165,5 +165,5 @@ window.Safe = (() => {
     $('#pr-band').addEventListener('click', (e) => { const k = e.target.closest('[data-pr]')?.dataset.pr; if (k === 'see') review(); else if (k === 'drop') drop(); });
     new MutationObserver(() => draw()).observe(chat, { childList: true }); document.addEventListener('iris:agent', () => strip()); sync();
   }
-  return { init, sync, plan, setPlan, extra, sent, ring, dress, open, close, isOpen, lines, onTurns: (id) => { if (id === opts.current()?.id) load(); }, setPractice: (on) => { practice = on; sync(); }, togglePractice: () => $('#btn-practice').click(), waiting: (s) => (s?.asks || []).length > 0 };
+  return { init, sync, last: () => (of === opts.current()?.id ? turns.at(-1) : null), plan, setPlan, extra, sent, ring, dress, open, close, isOpen, lines, onTurns: (id) => { if (id === opts.current()?.id) load(); }, setPractice: (on) => { practice = on; sync(); }, togglePractice: () => $('#btn-practice').click(), waiting: (s) => (s?.asks || []).length > 0 };
 })();

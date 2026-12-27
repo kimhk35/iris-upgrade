@@ -168,16 +168,17 @@
       else if (m.type === 'subagents') SubPanel.setList(m.id, m.list);        // 보조 작업 목록(칩·⁺N·서랍 탭, 2026-09-11)
       else if (m.type === 'subtranscript') SubPanel.onTranscript(m);          // 서랍이 보고 있는 보조의 기록
       else if (m.type === 'bg') { bgMap.set(m.id, Array.isArray(m.list) ? m.list : []); render(); Notify.onSubs(m.id, liveN(m.id), SubPanel.list(m.id).length, sessions.find(x => x.id === m.id)); } // 배경 작업(v2.80)
-      else if (m.type === 'sessions') { sessions = visibleOnly(m.list); render(); Safe.ring(sessions); }
+      else if (m.type === 'sessions') { sessions = visibleOnly(m.list); render(); Safe.ring(sessions); Watch.ring(sessions); }
       else if (m.type === 'starts') Flow.onStarts(); else if (m.type === 'clash') Flow.clash(m); // 16차
+      else if (m.type === 'programs') Watch.onPrograms(); // 17차
       else if (m.type === 'turns') Safe.onTurns(m.id); // 바꾼 파일(15차)
-      else if (m.type === 'status') { const s = sessions.find(x => x.id === m.id); if (s) { s.status = m.status; if (m.status === 'busy' || m.done) s.lastAt = Date.now(); Unread.done(m, current); render(); if (m.id === current) { Transcript.setBusy(m.status === 'busy'); Follow.sync(); Safe.sync(); Flow.sync(); } Queue.onStatus(m); Notify.onStatus(m, s, liveN(m.id)); } }
+      else if (m.type === 'status') { const s = sessions.find(x => x.id === m.id); if (s) { s.status = m.status; if (m.status === 'busy' || m.done) s.lastAt = Date.now(); Unread.done(m, current); render(); if (m.id === current) { Transcript.setBusy(m.status === 'busy'); Follow.sync(); Safe.sync(); Flow.sync(); Watch.sync(); } Queue.onStatus(m); Notify.onStatus(m, s, liveN(m.id)); } }
       else if (m.type === 'replay') { if (m.id === current && term) { term.reset(); term.write(m.data); } }
       else if (m.type === 'output') { if (m.id === current && term) term.write(m.data); }
       else if (m.type === 'localai') LocalSetup.onJob(m.job);
       else if (m.type === 'backup') Backup.onChange(m);
       else if (m.type === 'schedule') { Schedule.onChange(); if (m.rested) Notify.external({ title: '내 몫을 다 써서 예약 하나를 쉬었어요', sub: '설정의 「예약」에서 다시 할 수 있는 때를 볼 수 있어요.', status: 'attention', force: true }); }
-      else if (m.type === 'transcript') { if (m.id === current) { if (m.reset) Transcript.render(m.items, m.meta); else Transcript.append(m.items, m.meta); readNow(); afterTranscript(m.meta); Canvas.onItems(m.id, m.items, !!m.reset, cur()?.cwd); } }
+      else if (m.type === 'transcript') { if (m.id === current) { if (m.reset) Transcript.render(m.items, m.meta); else Transcript.append(m.items, m.meta); readNow(); afterTranscript(m.meta); Canvas.onItems(m.id, m.items, !!m.reset, cur()?.cwd); Watch.onItems(); } }
       else if (m.type === 'activity') { if (m.id === current) { const s = cur(); if (s?.status === 'busy') Transcript.setBusy(true, m.text); } }
       else if (m.type === 'prompt') { const s = sessions.find(x => x.id === m.id); if (s) { s.prompt = m.prompt; if (m.id === current) Approval.render(s); } } // 확인 카드(v2.43): 노란불의 질문·선택지
       else if (m.type === 'agents') { AGENTS = m.agents; if (m.status) ACCT = m.status; renderSetup(); flushLead(); } // v2.76: 계정 수·프로그램 없음이 바뀜 → 버튼 옆 안내 다시 그림
@@ -264,7 +265,7 @@
     IrisStars.setEnergy(sessions.some(s => s.status === 'busy' || viewStatus(s) === 'delegated') ? 0.7 : 0);
     renderComposer(); renderSetup();
     if (current && current !== 'preview') renderHead();
-    Memo.sync(cur()?.id || null); Queue.draw(); Follow.sync(); Side.sync(); Safe.sync(); Flow.sync(); // 13차 · 15차 · 16차
+    Memo.sync(cur()?.id || null); Queue.draw(); Follow.sync(); Side.sync(); Safe.sync(); Flow.sync(); Watch.sync(); // 13차 · 15차 · 16차 · 17차
   }
   function renderHead() {
     const s = cur(); if (!s) return;
@@ -275,7 +276,7 @@
     const dead = s.status === 'dead' || s.status === 'exited' || s.status === 'orphan';
     $('#dead-bar').hidden = !dead; $('#dead-resume').textContent = s.resumeCmd || '(재개 명령 없음)';
     // 곧바로 끝난 까닭(v2.98): 데몬이 화면 마지막 줄에서 고른 원인. 글로만 넣는다(HTML 아님).
-    $('#dead-reason').hidden = !(dead && s.exitReason); $('#dead-reason').textContent = dead && s.exitReason ? `원인: ${s.exitReason}` : '';
+    $('#dead-reason').hidden = !(dead && s.exitReason); $('#dead-reason').textContent = dead && s.exitReason ? `원인: ${/[가-힣]/.test(s.exitReason) ? '' : `${Plain.error(s.exitReason)?.t || ''} `}${s.exitReason}` : '';
     $('#btn-close').title = dead ? '기록 지우기' : '이 세션 종료(PID 기준)';
     Approval.render(s); // 노란불 + prompt 있을 때만 카드가 보인다(상태가 바뀌면 함께 내려감)
   }
@@ -1063,6 +1064,7 @@
     if (renaming) { renaming.cancel(); return; }      // 이름 고치는 중 Esc = 고치기 취소만(작업 중단 아님, v2.85)
     if (Dialog.ownsEscape()) return;                   // 확인 창을 닫는 Esc 는 그 창의 것(작업 중단으로 새지 않게, P18 2026-11-24)
     if (Ask.close()) return;                           // 「이 부분 묻기」 단추 = 감추기만(중단 아님)
+    if (Watch.close()) return;                         // 지켜보기 창(17차)
     if (Safe.close()) return;                          // 바꾼 파일 창(15차)
     if (Menu.close()) return;                          // ⋯ · 첨부 작은 메뉴
     if (Templates.close() || ChatExport.close()) return; // 서식함 · 내보내기 작은 창
@@ -1134,7 +1136,7 @@
   Trash.init({ headers: () => Profile.headers(), onBack: async (sid) => { sessions = await api('GET', '/api/sessions'); render(); if (sid) select(sid); } }); // 지운 대화 되돌리기(10차)
   Speak.init({ current: () => current }); // 답 읽어 주기(9차)
   Find.init({ current: () => current, can: () => !!current && mode === 'chat' && ![Dialog, Zoom, Gather, AnswerPic, Safe, Settings, Search, Keeps, Trash, Keys, Palette, Compare, Tutorial, FolderPicker].some((x) => x.isOpen()) }); // 대화 안에서 찾기(9차)
-  Transcript.useOutline((el, it, b) => { Outline.dress(el, it, b); Safe.dress(el); }); Outline.init({ chat: $('#chat'), key: () => cur()?.sessionId || current }); // 긴 답의 목차와 접기(12차)
+  Transcript.useOutline((el, it, b) => { if (it.err) return Watch.dress(el, it); Outline.dress(el, it, b); Safe.dress(el); }); Outline.init({ chat: $('#chat'), key: () => cur()?.sessionId || current }); // 긴 답의 목차와 접기(12차)
   Keys.init({ can: () => mode !== 'term' && !Dialog.isOpen() && !Tutorial.isOpen(), has: (k) => k === 'dash' ? dashEnabled : !!window.irisHost }); // 단축키 한눈에(12차)
   // 13차: 다음 질문 줄 세우기 · 이어 묻기 · 메모 · 나중에 다시 보기 · 어디서나 부르기 · 화면 찍기
   const byId = (id) => sessions.find((x) => x.id === id);
@@ -1148,6 +1150,10 @@
   // 16차: 겹치면 알리기 · 사용량 · 건드리지 말 것(app/flow.js)
   Flow.init({ current: () => cur() || null, session: byId, api, cwd: () => cur()?.cwd || folder?.path || '', agent: (a) => AGENT_NAME[a] || a, alert: (t) => Dialog.alert(t), focus: () => ta.focus(), go: (id) => select(id), move: (a) => shareMove(a),
     note: (t) => Notify.push({ title: t, sub: '', status: 'idle', force: true }), warn: (o) => Notify.external({ ...o, status: 'attention', force: true }) });
+  // 17차: 지켜보기(app/watch.js)
+  Watch.init({ current: () => cur() || null, sessions: () => sessions.filter((x) => !x.locked), items: () => Transcript.all(), view: viewStatus, name: (s) => s.title || shortPath(s.cwd), agent: (a) => AGENT_NAME[a] || a, ready: () => ['idle', 'exited', 'dead'].includes(cur()?.status) && mode === 'chat', api, alert: (t) => Dialog.alert(t), confirm: (t, o) => Dialog.confirm(t, o), note: (t) => Notify.push({ title: t, sub: '', status: 'idle', force: true }), go: (id) => { setMode('chat'); select(id); }, hold: (id) => Queue.hold(id), key: (id, k) => send({ type: 'input', id, data: k }),
+    send: async (id, text) => { const s0 = byId(id); await api('POST', `/api/sessions/${id}/send`, { text, ...(s0 ? Safe.extra(s0) : {}) }); if (s0) Safe.sent(s0); if (current === id) { Transcript.markNew(null); Transcript.pend(text); } },
+    ring: (s, t) => { if (s.id === current && Unread.here()) return; Notify.external({ id: s.id, title: t, sub: s.title || shortPath(s.cwd), status: 'attention' }); } });
   Memo.init({ session: byId, current: () => current, go: (id) => select(id), post: postCard, focus: () => ta.focus() });
   Later.init({ session: byId, list: () => sessions, post: postCard, redraw: () => render(), fail: (t) => Dialog.alert(t), name: (s) => s.title || shortPath(s.cwd), looking: (id) => id === current && Unread.here(), ring: (o) => Notify.external({ ...o, force: true }) });
   $('#btn-memo').onclick = () => cur() && Memo.open(current);
@@ -1201,6 +1207,10 @@
       { name: '로컬 AI 추천과 설치', words: '올라마 Ollama sLLM 무료 모델 받기', run: () => openLocal() },
       { name: Canvas.isOpen() ? '캔버스 닫기' : '캔버스 열기', key: 'Ctrl+Shift+K', words: '미리보기 문서 파일', when: () => !!cur(), run: () => Canvas.show(!Canvas.isOpen(), { user: true }) },
       { name: '바꾼 파일 보기', words: '되돌리기 취소 원래대로 이전 복구 변경', when: () => !!cur(), run: () => { setMode('chat'); Safe.open(); } },
+      { name: '모든 대화 한눈에', words: '상황판 진행 지금 일하는 중 여러 AI', run: () => Watch.open('board') },
+      { name: 'AI가 켜 둔 프로그램', words: '끄기 종료 남은 서버 메모리', run: () => Watch.open('progs') },
+      { name: '한 일 기록', words: '로그 명령 읽음 고침 실행 인터넷', when: () => !!cur(), run: () => Watch.open('log') },
+      { name: '많이 쓴 부탁', words: '사용량 토큰 시간 비용', when: () => !!cur(), run: () => Watch.open('spend') },
       { name: '여러 부탁 되돌리기', words: '거슬러 한꺼번에 처음 모습 이전 시점 되감기', when: () => !!cur(), run: () => { setMode('chat'); Safe.open(true); } },
       { name: '건드리지 말 것', words: '잠금 잠그기 보호 파일 폴더 막기', run: () => { Settings.show('privacy'); setTimeout(() => document.querySelector('#st-lock-x')?.scrollIntoView({ block: 'center' }), 60); } },
       { name: Safe.plan(cur()) ? '계획 먼저 끄기' : '계획 먼저', words: '순서 설계 미리 허락', when: () => (cur()?.agent || sel.agent) !== 'local', run: () => Safe.setPlan(!Safe.plan(cur())) },

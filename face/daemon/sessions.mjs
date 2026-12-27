@@ -201,6 +201,8 @@ export class SessionManager {
     if (t.result !== 'unchanged') this.hooks.onLog?.(`[trust] ${agent} ${cwd} → ${t.result}`);
     // 1년 열쇠(v2.84, 2026-10-15 "Login expired" 사고): 살아 있으면 클로드 세션은 30일 /login 열쇠 대신 그것을 쓴다(daemon/auth.mjs).
     if (agent === 'claude') { const k = applyLongKey(env, { configDir: CLAUDE_CONFIG_DIR }); if (k.applied) this.hooks.onLog?.('[auth] long key → session'); }
+    // 17차: 새 Claude 모델은 할 일 도구가 기본으로 꺼져 있다(CLI 2.1.233부터). 진행판을 켠 때만 다시 켠다.
+    if (agent === 'claude' && this.hooks.todoTools?.() !== false) env.CLAUDE_CODE_ENABLE_TODO_TOOLS = '1';
     return pty.spawn(cmd.file, cmd.args, { name: 'xterm-256color', cols, rows, cwd, env, useConpty: true });
   }
 

@@ -73,6 +73,7 @@
     "verify:round13": "node scripts/check-round13.mjs",
     "verify:round15": "node scripts/check-round15.mjs",
     "verify:round16": "node scripts/check-round16.mjs",
+    "verify:round17": "node scripts/check-round17.mjs",
     "verify:round14": "node scripts/check-round14.mjs",
     "verify:docplus": "node scripts/check-docplus.mjs",
     "verify:privacy": "node scripts/check-privacy.mjs",

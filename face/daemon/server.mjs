@@ -59,6 +59,8 @@ import { CLAUDE_CONFIG_DIR, CODEX_HOME } from './agents.mjs';
 import { LocalUsage } from './usage.mjs';
 import { ShareMeter } from './share.mjs';
 import { Profiles } from './profiles.mjs';
+import { Watch } from './watch.mjs';
+import { Programs } from './programs.mjs';
 import { taskkillTree, pidAlive } from './proctree.mjs';
 
 const PORT = Number(process.env.IRIS_FACE_PORT) || 3458;          // 시험용 두 번째 데몬: IRIS_FACE_PORT=3459 IRIS_FACE_STATE=<폴더>
@@ -93,16 +95,17 @@ const profiles = new Profiles({ file: path.join(STATE, 'profiles.json') });
 const canSee = (rec, pid) => !rec?.owner || rec.owner === pid;
 // 마지막으로 주고받은 때(날짜별로 묶기, P18 12차) — lastOutputAt 은 화면 크기만 바뀌어도 움직여 쓰지 않는다
 const talkedAt = (id) => { const l = tails.get(id)?.items || []; for (let i = l.length - 1; i >= 0; i--) if (l[i].t && (l[i].kind === 'user' || l[i].kind === 'assistant')) return Date.parse(l[i].t) || undefined; };
-const listFor = (pid) => sm.list().map((r) => (canSee(r, pid) ? { ...r, lastAt: talkedAt(r.id), ...safety?.info(r.id), limit: limitWait?.info(r.id) || undefined } : { id: r.id, owner: r.owner, locked: true, status: r.status, agent: r.agent, createdAt: r.createdAt }));
+const listFor = (pid) => sm.list().map((r) => (canSee(r, pid) ? { ...r, lastAt: talkedAt(r.id), ...safety?.info(r.id), limit: limitWait?.info(r.id) || undefined, ...watch?.info(r.id) } : { id: r.id, owner: r.owner, locked: true, status: r.status, agent: r.agent, createdAt: r.createdAt }));
 const broadcast = (obj) => { const rec = obj && obj.id ? sm.get(obj.id) : null; for (const c of clients) if (!rec?.owner || canSee(rec, c.profile)) send(c, obj); };
 const broadcastSessions = () => { for (const c of clients) send(c, { type: 'sessions', list: listFor(c.profile) }); };
 const publicList = () => listFor(null);
 const sm = new SessionManager(STATE, {
+  todoTools: () => settings.get()?.todoShow !== false, // 17차 할 일 진행판
   onOutput: (id, data) => { for (const c of clients) if (c.attached === id) send(c, { type: 'output', id, data }); },
   onStatus: (id, status, extra) => { finalizer?.touch(); safety?.status(id, status); broadcast({ type: 'status', id, status, ...(extra || {}) }); }, // extra.done = 작업 완료 전환(화면 알림, 2026-09-11) · touch = 마무리 자동 실행의 "조용한 시간" 측정(v2.60)
   onActivity: (id, text) => { for (const c of clients) if (c.attached === id) send(c, { type: 'activity', id, text }); },
   onPrompt: (id, prompt) => broadcast({ type: 'prompt', id, prompt }), // 확인 카드(v2.43): 노란불의 질문·선택지, null = 카드 내림. 세션 목록(publicList)에도 rec.prompt 로 실린다.
-  onList: () => broadcastSessions(),
+  onList: () => { broadcastSessions(); programs?.touch(); }, // 17차: 새 대화는 첫 명령 전에 작업 묶음에 넣는다
   onLog: (msg) => log(msg),
   // v2.73: 대화 기록의 차례가 열려 있는가(transcript.mjs turnState) — 화면 글자 판정의 교차 확인(sessions.mjs idleCheck). 기록이 없으면 null.
   turnOpen: (id) => { const tl = tails.get(id); if (!tl) return null; const s = tl.turnState(); return s == null ? null : s === 'open'; },
@@ -114,6 +117,10 @@ const docVersions = new DocVersions({ dir: path.join(STATE, 'doc-versions'), log
 var safety = new Safety({ stateDir: STATE, port: PORT, sm, settings, log: (m) => log(m), list: () => broadcastSessions(), changed: (id) => broadcast({ type: 'turns', id }), trashed: () => trash.items.map((x) => x.rec), alive: (id) => bgFor(id).length > 0 || (subs.get(id)?.running() || 0) > 0, clash: (x) => broadcast({ type: 'clash', ...x }) });
 // 16차: 사용량이 다시 차면 이어 하기 · 같은 폴더의 다른 AI 가 끝나면 시작
 var limitWait = new LimitWait({ sm, limitOf: (id) => tails.get(id)?.limit || null, waiting: (id) => sm.limitWaiting(id), send: (id, text) => sendNow(id, text), cfg: () => settings.get() || {}, blocked: (a) => shareMeter.blocked(a, settings.get()), changed: () => broadcastSessions(), log: (m) => log(m), ...(process.env.IRIS_FACE_LIMIT_SLACK ? { slack: Number(process.env.IRIS_FACE_LIMIT_SLACK) } : {}) }); // 시험은 짧게
+// 17차 지켜보기: 할 일 · 지금 하는 일 · 헛돌기 · 쓴 양(watch.mjs) · AI 가 켜 둔 프로그램(programs.mjs)
+var watch = new Watch({ file: path.join(STATE, 'spend.json'), sm, tail: (id) => tails.get(id) || null, log: (m) => log(m), cfg: () => settings.get() || {}, changed: () => broadcastSessions(), limits: () => readLimits({ maxAgeMs: 5000 }),
+  screen: (id) => { try { return sm.screenText(id, 8); } catch { return ''; } }, news: (id) => (subs.get(id)?.list() || []).map((x) => `${x.key}${x.status}${x.tools ?? ''}`).join() });
+var programs = new Programs({ file: path.join(STATE, 'programs.json'), sm, tail: (id) => tails.get(id) || null, log: (m) => log(m), changed: () => broadcast({ type: 'programs' }) });
 const starts = new Starts({ file: path.join(STATE, 'starts.json'), log: (m) => log(m), changed: () => broadcast({ type: 'starts' }),
   free: (x) => !safety.overlap(x.cwd, x.id).length && (!x.id || ['idle', 'exited', 'dead'].includes(sm.get(x.id)?.status)),
   run: async (x) => { if (x.kind === 'new') return (await createNow(x.body, x.owner)).id; if (!sm.get(x.id)) throw new Error('그 대화가 없어졌어요.'); await sendNow(x.id, x.body.text, !!x.body.plan); return x.id; } });
@@ -194,7 +201,7 @@ const scheduler = new Scheduler({
   run: (x) => { const rec = sm.create({ cwd: x.cwd, agent: x.agent, model: x.model, effort: x.effort, ...SAFE, prompt: x.prompt }); const r = sm.get(rec.id); if (x.owner) r.owner = x.owner; sm.renameByUser(rec.id, `예약 · ${x.name}`); sm.save(); broadcastSessions(); log(`create ${rec.id} (예약) ${rec.cmdline}`); return rec; },
 });
 if (process.env.IRIS_FACE_SCHEDULE !== '0') scheduler.start();
-starts.start(); limitWait.start();
+starts.start(); limitWait.start(); watch.start(); programs.start();
 // 자동 백업(autobackup.mjs) — P18 2026-12-16 6차
 const backup = new AutoBackup({ file: path.join(STATE, 'backup.json'), log: (m) => log(m), broadcast: (o) => broadcast(o), ...(process.env.IRIS_FACE_BACKUP_PLACE ? { letters: '', listPlaces: () => [{ kind: 'drive', dir: process.env.IRIS_FACE_BACKUP_PLACE, label: '시험 드라이브' }] } : {}),
   job: () => ({ root: WS_ROOT, stateDir: STATE, codexHome: CODEX_HOME, sessions: sm.list().filter((x) => canSee(x, null)) }) }); // 개인 공간 대화는 담지 않는다
@@ -910,6 +917,17 @@ const server = http.createServer(async (req, res) => {
     if (mcard && req.method === 'POST') { const b = await readBody(req); const rec = mcard[2] === 'note' ? sm.setNote(mcard[1], b.text) : sm.setLater(mcard[1], b.at); return rec ? json(res, 200, { ok: true }) : json(res, 404, { error: 'no session' }); }
     const mcol = p.match(/^\/api\/sessions\/([a-z0-9]+)\/color$/); // 대화 색(P18 11차) — 검사는 고정과 같은 공통 줄
     if (mcol && req.method === 'POST') { const b = await readBody(req); const rec = sm.setColor(mcol[1], b.color); return rec ? json(res, 200, { ok: true, color: rec.color || '' }) : json(res, 404, { error: 'no session' }); }
+    // 17차: 상황판 · 켜 둔 프로그램 · 대화마다의 할 일과 쓴 양
+    if (req.method === 'GET' && p === '/api/board') return json(res, 200, { list: sm.list().filter((r) => canSee(r, profileOf(req))).map((r) => watch.card(r)) });
+    if (p === '/api/programs') { const who = profileOf(req); if (req.method === 'POST') { const b = await readBody(req); return json(res, 200, { ...await programs.stop(String(b.key), who), list: programs.info(who) }); } if (url.searchParams.get('scan')) await programs.scan(); return json(res, 200, { list: programs.info(who) }); }
+    const mwatch = p.match(/^\/api\/sessions\/([a-z0-9]+)\/watch$/);
+    if (mwatch) {
+      const id = mwatch[1], r = sm.get(id); if (!r) return json(res, 404, { error: 'no session' }); if (req.method === 'GET') return json(res, 200, watch.detail(id));
+      const act = (await readBody(req)).act; if (act === 'wait') return json(res, 200, { ok: watch.wait(id) }); if (!['stop', 'other'].includes(act)) return json(res, 400, { error: 'bad request' });
+      if (r.status === 'busy' && sm.live.has(id)) sm.write(id, '\x1b'); if (act === 'stop') return json(res, 200, { ok: true });
+      for (let i = 0; i < 40 && sm.get(id)?.status === 'busy'; i++) await new Promise((f) => setTimeout(f, 250)); if (sm.get(id)?.status === 'busy') return json(res, 409, { error: 'AI가 아직 멈추지 않았어요. 잠시 뒤에 다시 눌러 주세요.' });
+      await sendNow(id, '지금 하던 방법이 계속 안 되고 있어요. 같은 방법을 되풀이하지 말고, 왜 안 되는지 짧게 말해 준 뒤 다른 방법으로 해 주세요.'); return json(res, 200, { ok: true });
+    }
     const msafe = p.match(/^\/api\/sessions\/([a-z0-9]+)\/(turns|guard|practice|lock|limit)$/); // 15차 · 16차
     if (msafe && ['GET', 'POST'].includes(req.method)) {
       if (!sm.get(msafe[1])) return json(res, 404, { error: 'no session' }); const sb = req.method === 'POST' ? await readBody(req) : {}, r = msafe[2] === 'limit' ? { ok: req.method === 'POST' && await limitWait.answer(msafe[1], String(sb.how)) } : await safety.route(msafe[1], msafe[2], req.method, sb, url.searchParams); return r ? json(res, 200, r) : json(res, 400, { error: 'bad request' });
