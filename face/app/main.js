@@ -1238,7 +1238,7 @@
       { name: '튜토리얼 다시 보기', words: '처음 배우기', run: () => Tutorial.open({ replay: true }) },
       { name: '글자 크게', key: 'Ctrl++', words: '확대', run: () => Settings.fontStep(10) }, { name: '글자 작게', key: 'Ctrl+-', words: '축소', run: () => Settings.fontStep(-10) },
     ] });
-  WhatsNew.init({ go: (g) => { if (g === 'palette') Palette.open(); else if (g === 'keeps') Keeps.open(); else if (g === 'trash') Trash.open(); else if (g === 'keys') Keys.open(); else if (g === 'quick') { if (Quick.can()) Quick.open(); else Settings.show('session'); } else if (g === 'local') openLocal(); else if (g === 'compare') Compare.open(); else if (g === 'health') { Settings.show('about'); Settings.healthCheck(); } else Settings.show(g); } });
+  WhatsNew.init({ go: (g) => { if (g === 'palette') Palette.open(); else if (g === 'board' || g === 'progs') Watch.open(g); else if (g === 'keeps') Keeps.open(); else if (g === 'trash') Trash.open(); else if (g === 'keys') Keys.open(); else if (g === 'quick') { if (Quick.can()) Quick.open(); else Settings.show('session'); } else if (g === 'local') openLocal(); else if (g === 'compare') Compare.open(); else if (g === 'health') { Settings.show('about'); Settings.healthCheck(); } else Settings.show(g); } });
   Canvas.init({ composer: $('#composer-text') }); // 캔버스(P18) — AI 가 만드는 파일을 대화 옆에서 실시간으로
   // 개인 공간(P18): 잠긴 세션은 목록에서 빼고 개수만 칩에. 공간이 바뀌면 통로에 새 열쇠를 알리고, 지금 보던 세션이 남의 것이 되면 홈으로.
   function visibleOnly(list) { const all = Array.isArray(list) ? list : []; const vis = all.filter((s) => !s.locked); natural.clear(); vis.forEach((s, i) => natural.set(s.id, i)); try { Profile.setLockedCount(all.length - vis.length); } catch {} return vis; }

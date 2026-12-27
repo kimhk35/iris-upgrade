@@ -17,8 +17,8 @@ import { verifyFaceZip, PART_LIMITS, cmpSemver } from '../face/daemon/update.mjs
 const HERE = path.dirname(fileURLToPath(import.meta.url)), P18 = path.resolve(HERE, '..'), OUT = path.join(P18, 'installer', '_build', 'out');
 const [cmd, ...args] = process.argv.slice(2); const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
 const rd = (...p) => fs.readFileSync(path.join(P18, ...p), 'utf8');
-const REPO = 'kimhk35/iris-upgrade', HOME = 'https://iris.mathmckay.kr', SCOPE = 'kimhk35-7930';
-const GH = path.join(process.env.USERPROFILE, '.claude', 'tools', 'gh', 'bin', 'gh.exe'), VERCEL = path.join(process.env.APPDATA, 'npm', 'vercel.cmd');
+const REPO = 'kimhk35/iris-upgrade', HOME = 'https://iris.mathmckay.kr';
+const GH = path.join(process.env.USERPROFILE, '.claude', 'tools', 'gh', 'bin', 'gh.exe'), PAGES = path.join(process.env.USERPROFILE, '.claude', 'tools', 'pages-deploy', 'pages-deploy.mjs');
 const lock = JSON.parse(rd('installer', 'lock.json')), V = lock.package.version, face = JSON.parse(rd('face', 'package.json'));
 const TAG = `iris-installer--v${V}`;
 const zips = fs.existsSync(OUT) ? fs.readdirSync(OUT).filter((n) => n.startsWith(`IRIS-Setup_v${V}_`) && n.endsWith('.zip')) : [];
@@ -84,7 +84,8 @@ async function pack() {
 }
 const assets = () => [SETUP, `${SETUP}.sha256`, `${SETUP}.sha256.sig`, FACE, UPD, `${UPD}.sig`];
 function site() { const py = path.join(process.env.LOCALAPPDATA, 'Programs', 'Python', 'Python312', 'python.exe'); run(py, [path.join(HERE, 'build.py')], { env: { ...process.env, PYTHONUTF8: '1' } }); }
-const vercel = (a) => run(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', VERCEL, ...a, '--yes', '--scope', SCOPE], { cwd: path.join(HERE, 'dist') });
+// 홈페이지는 2026-12-27 부터 GitHub Pages(kimhk35/iris-site). 미리보기 주소가 없어 draft 에서는 바뀔 파일만 보여 준다
+const pages = (...a) => run(process.execPath, [PAGES, 'iris', path.join(HERE, 'dist'), ...a]);
 
 if (cmd === 'check') { check(); if (bad.length) stop(bad.join(' · ')); console.log('모두 같음'); }
 else if (cmd === 'pack') { await pack(); check(); if (bad.length) stop(bad.join(' · ')); console.log('공개 준비 끝'); }
@@ -93,15 +94,16 @@ else if (cmd === 'draft') {
   if (run('git', ['status', '--porcelain'])) stop('저장하지 않은 변경이 있습니다'); if (run('git', ['rev-parse', 'HEAD']) !== run('git', ['rev-parse', '@{u}'])) stop('아직 올리지(push) 않은 변경이 있습니다');
   const notes = opt('--notes'); if (!notes) stop('--notes <파일> 이 필요합니다');
   run(GH, ['release', 'create', TAG, '--repo', REPO, '--draft', '--title', `IRIS 고도화판 ${V}`, '--notes-file', notes, '--target', run('git', ['rev-parse', 'HEAD']), ...assets()], { timeout: 3_600_000 });
-  site(); console.log(`초안 ${TAG}\n미리보기 ${vercel(['deploy'])}`);
+  site(); console.log(`초안 ${TAG}\n홈페이지(아직 안 올림, dist/index.html 로 미리 보기) ${pages('--dry')}`);
 } else if (cmd === 'open') {
   check(); if (bad.length) stop(bad.join(' · '));
   const r = JSON.parse(run(GH, ['release', 'view', TAG, '--repo', REPO, '--json', 'isDraft,assets'])); for (const f of assets()) { const a = r.assets.find((x) => x.name === path.basename(f)); if (!a || a.size !== fs.statSync(f).size) stop(`초안의 파일이 다릅니다: ${path.basename(f)}`); }
   site(); run(GH, ['release', 'edit', TAG, '--repo', REPO, '--draft=false', '--latest']); console.log(`릴리스 공개 ${TAG}`);
-  console.log(`홈페이지 ${vercel(['deploy', '--prod'])}`);
+  console.log(`홈페이지 ${pages()}`);
   const base = `https://github.com/${REPO}/releases/download/${TAG}/`; const get = async (n) => { const x = await fetch(base + n); if (!x.ok) stop(`다시 받기 ${n}: ${x.status}`); return Buffer.from(await x.arrayBuffer()); };
   if (sha256(await get(path.basename(SETUP))) !== sha256File(SETUP)) stop('다시 받은 설치 파일의 지문이 다릅니다');
   if (sha256(await get(path.basename(FACE))) !== sha256(fs.readFileSync(FACE))) stop('다시 받은 창 zip 의 지문이 다릅니다');
-  const html = await (await fetch(`${HOME}/?v=${Date.now()}`)).text(); if (!html.includes(`판 ${V} ·`)) stop('홈페이지에 새 판이 아직 안 보입니다');
+  let html = ''; for (let i = 0; i < 40 && !html.includes(`판 ${V} ·`); i++) { if (i) await new Promise((z) => setTimeout(z, 15000)); html = await (await fetch(`${HOME}/?v=${Date.now()}`)).text(); } // 반영까지 몇 분 걸린다
+  if (!html.includes(`판 ${V} ·`)) stop('홈페이지에 새 판이 아직 안 보입니다');
   console.log('공개 확인: 설치 파일·창 zip 지문, 홈페이지 판 번호 모두 같음');
 } else { console.error('check | pack | draft | open'); process.exit(2); }
