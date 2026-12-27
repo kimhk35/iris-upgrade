@@ -224,7 +224,7 @@ if (WIN) {
   await sleep(500);
   const leftover = tp.filter(x => { try { process.kill(x, 0); return true; } catch { return false; } });
   ok(leftover.length === 0, `8 종료 뒤 고아 typeperf 0 (남음 ${leftover.join(',') || '없음'})`);
-  fs.rmSync(state, { recursive: true, force: true }); fs.rmSync(mods, { recursive: true, force: true });
+  for (const x of [state, mods]) for (let i = 0; ; i++) { try { fs.rmSync(x, { recursive: true, force: true }); break; } catch (e) { if (i >= 80) throw e; await sleep(250); } } // 음성 도우미가 닫힐 때까지(최대 20초) 기다린다
 } else console.log('SKIP 8 (윈도 아님)');
 
 console.log(`\n${pass} PASS / ${fail} FAIL`);

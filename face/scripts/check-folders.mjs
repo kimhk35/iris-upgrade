@@ -71,6 +71,8 @@ else {
     browser = await chromium.launch();
     const p = await browser.newPage({ viewport: { width: 1280, height: 860 } });
     const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errs.push(m.text()); });
+    // 실시간 통로로 오는 이 PC 의 진짜 계정 상태도 같은 꾸밈으로 바꾼다(안 그러면 뒤늦게 덮어써서 Codex 단추가 켜진다)
+    await p.routeWebSocket(/\/ws/, (w) => { const s = w.connectToServer(); w.onMessage((m) => s.send(m)); s.onMessage((m) => { let j = null; try { j = JSON.parse(m); } catch {} if (j?.type === 'agents' && j.status) { j.status = { accounts: { claude: 1, codex: 0 }, missing: [], sleeping: [] }; m = JSON.stringify(j); } w.send(m); }); });
     await p.route('**/api/agents/status', (rt) => rt.fulfill({ contentType: 'application/json', body: JSON.stringify({ accounts: { claude: 1, codex: 0 }, missing: [], sleeping: [] }) }));
     await p.route('**/api/dash/ensure', (rt) => rt.fulfill({ contentType: 'application/json', body: JSON.stringify({ alive: true, started: false, port: DASH_PORT }) }));
     await p.route(`http://127.0.0.1:${DASH_PORT}/**`, (rt) => rt.fulfill({ contentType: 'text/html', body: '<p>가짜 대시보드</p>' }));
