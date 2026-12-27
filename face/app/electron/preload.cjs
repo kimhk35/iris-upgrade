@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('irisHost', {
   // 무대 실측(2026-09-13, v2.51): 앱의 프로세스별 CPU%(GPU 프로세스·렌더러) — 별 애니메이션의 진짜 비용은 GPU 합성이라 페이지 안에서는 잴 수 없다
   metrics: () => ipcRenderer.invoke('iris:metrics'),
   // 전부 종료(v2.97): 화면 ⏻ → 메인의 quitAll() 한 길 / 창 × → 메인이 "닫아도 되나" 물음(cb 가 false 면 취소) / 종료 진행·취소 알림
+  pick: (dir) => ipcRenderer.invoke('iris:pick', !!dir), // 건드리지 말 것 고르기(16차)
   quitAll: () => ipcRenderer.invoke('iris:quit-all'),
   onCloseRequest: (cb) => { ipcRenderer.on('iris:close-request', async (_e, id) => {
     ipcRenderer.send('iris:close-ack', { id }); // 받았음 — 사용자가 확인 창에서 고르는 동안 메인이 기다린다

@@ -12,7 +12,7 @@ import { isSecretFile } from './guard.mjs';
 
 export const SKIP_DIRS = new Set(['node_modules', '.git', '.svn', '.hg', '__pycache__', '.venv', 'venv', '.next', '.nuxt', '.cache', '.gradle', '.pytest_cache', '.mypy_cache', '.vercel', '.turbo', '$recycle.bin', 'system volume information']);
 const LIM = { files: 8000, file: 20 * 1024 * 1024, total: 300 * 1024 * 1024 };
-const DAY = 86400000, KEEP_DAYS = 14, KEEP_TURNS = 10, STORE_MAX = 1024 * 1024 * 1024;
+const DAY = 86400000, KEEP_DAYS = 14, KEEP_TURNS = 30, STORE_MAX = 1024 * 1024 * 1024;
 const sha = (b) => crypto.createHash('sha1').update(b).digest('hex');
 const inside = (root, f) => { const r = path.relative(root, f); return r !== '' && !r.startsWith('..') && !path.isAbsolute(r); };
 export class TooBig extends Error {}
@@ -37,8 +37,8 @@ export async function scan(root, { limit = LIM, skip = [], cancelled = () => fal
 }
 
 export class Turns {
-  constructor({ dir, log = () => {}, enabled = () => true, skip = [], limit = LIM, now = () => Date.now(), waitMs = 4000 }) {
-    Object.assign(this, { dir, log, enabled, skip, limit, now, waitMs }); this.open = new Map(); this.big = new Map(); this.warming = new Set(); this.ending = new Map();
+  constructor({ dir, log = () => {}, enabled = () => true, skip = [], limit = LIM, now = () => Date.now(), waitMs = 4000, locked = () => false }) {
+    Object.assign(this, { dir, log, enabled, skip, limit, now, waitMs, locked }); this.open = new Map(); this.big = new Map(); this.warming = new Set(); this.ending = new Map();
     this.blobs = path.join(dir, 'blobs'); this.lists = path.join(dir, 'turns'); this.index = path.join(dir, 'index');
   }
   #blob(h) { return path.join(this.blobs, h.slice(0, 2), h); }
@@ -107,7 +107,8 @@ export class Turns {
       files.push(this.#row(path.join(t.cwd, rel), rel, b, n));
     }
     for (const o of Object.values(t.out || {})) { let n = null; try { const st = await fsp.stat(o.path), x = { s: st.size, m: st.mtimeMs }; n = st.size > this.limit.file ? { ...x, big: 1 } : { ...x, h: await this.#put(o.path, x) }; } catch {} if (o.b?.h !== n?.h || !!o.b !== !!n) files.push(this.#row(o.path, inside(t.cwd, o.path) ? path.relative(t.cwd, o.path).split(path.sep).join('/') : o.path, o.b, n)); }
-    files.sort((x, y) => x.name.localeCompare(y.name, 'ko'));
+    for (const f of files) if (this.locked(sid, f.path)) f.lock = true; // 잠근 것이 바뀜(16차)
+    files.sort((x, y) => (y.lock ? 1 : 0) - (x.lock ? 1 : 0) || x.name.localeCompare(y.name, 'ko'));
     const was = this.#read(sid).find((x) => x.id === t.id);
     if (was?.files.some((f) => f.undone)) return was; // 이미 되돌리기를 쓴 차례는 다시 견주지 않는다
     const r = { id: t.id, sid, cwd: t.cwd, at: t.at, endAt: this.now(), text: t.text, shared: shared || !!was?.shared, dirs: t.before && t.before.dirs.length < 4000 ? t.before.dirs : null, ...(t.loose ? (files.length ? { loose: t.loose } : { none: t.loose }) : {}), files: files.slice(0, 2000), more: Math.max(0, files.length - 2000) };
@@ -141,6 +142,17 @@ export class Turns {
       } catch (e) { kept.push({ name: f.name, why: /EBUSY|EPERM|EACCES/.test(e.code || '') ? '다른 프로그램이 쓰는 중이에요. 그 창을 닫고 다시 해 주세요' : e.message }); }
     }
     this.#saveTurn2(t); this.log(`turns ${back ? 'undo' : 'redo'} ${sid} ${id}: ${done.length} done, ${kept.length} kept`); return { done, kept };
+  }
+  /** 여러 부탁을 거슬러(16차 32번): from 부탁부터 마지막까지. back = 새것부터 되돌리기, 아니면 옛것부터 다시 적용.
+   *  한 파일이 어느 부탁에서 막히면(그 뒤에 사람이 고침 등) 그보다 앞의 부탁에서도 그 파일은 건드리지 않는다. → { done, kept, gaps } */
+  async rewind(sid, from, back) {
+    const all = this.#read(sid), i = all.findIndex((t) => t.id === from); if (i < 0) throw new Error('이 기록은 더 이상 남아 있지 않아요.');
+    const part = all.slice(i), done = new Set(), kept = new Map(), stuck = new Set(); if (back) part.reverse();
+    for (const t of part) {
+      const names = t.files.filter((f) => !!f.undone !== back && (back || !f.lock) && !stuck.has(f.path.toLowerCase())).map((f) => f.name); if (!names.length) continue; const r = await this.move(sid, t.id, names, back);
+      for (const n of r.done) done.add(n); for (const k of r.kept) { kept.set(k.name, k); stuck.add(t.files.find((f) => f.name === k.name).path.toLowerCase()); }
+    }
+    for (const n of kept.keys()) done.delete(n); return { done: [...done], kept: [...kept.values()], gaps: part.filter((t) => t.none || t.loose).length };
   }
   #saveTurn2(t) { const l = this.#read(t.sid), i = l.findIndex((x) => x.id === t.id); if (i >= 0) { l[i] = t; this.#write(this.#file(t.sid), l); } }
   async #tidy(t, d) { const had = new Set(t.dirs); while (inside(t.cwd, d) && !had.has(path.relative(t.cwd, d).split(path.sep).join('/'))) { try { await fsp.rmdir(d); } catch { return; } d = path.dirname(d); } } // AI 가 만든 빈 폴더만

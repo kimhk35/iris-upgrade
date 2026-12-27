@@ -26,8 +26,10 @@ export function withFaceNote(prompt) {
 // 대화 표시용: 사용자 차례 앞머리에 붙은 안내문을 지운다(원문 기록파일은 그대로 둔다).
 // 끝 표식은 "아래가 실제 요청이다." 문장만 기준으로 잡는다 — 앞의 장식(옛 `――`, 새 `--`, 코덱스에서 탈락한 빈칸) 어느 형태든 같이 지워진다.
 const NOTE_RE = /\[IRIS-Face 안내\][\s\S]*?아래가 실제 요청이다\.\s*/;
+const HIDE = [['IRIS 연습 폴더', '연습 폴더 안내 끝'], ['계획 먼저', '계획 안내 끝'], ['되돌림 알림', '되돌림 알림 끝'], ['잠근 파일', '잠근 파일 끝']].map(([x, y]) => new RegExp(`^\\s*\\[${x}\\][\\s\\S]*?\\[${y}\\]\\s*`));
 export function stripFaceNote(s) {
-  return typeof s === 'string' ? s.replace(NOTE_RE, '').replace(/^\s*\[IRIS 연습 폴더\][\s\S]*?\[연습 폴더 안내 끝\]\s*/, '').replace(/^\s*\[계획 먼저\][\s\S]*?\[계획 안내 끝\]\s*/, '').replace(/^\s*\[되돌림 알림\][\s\S]*?\[되돌림 알림 끝\]\s*/, '') : s; // 연습 폴더·계획 먼저 안내(15차)도 화면에는 안 보인다
+  if (typeof s !== 'string') return s; let a = s.replace(NOTE_RE, ''), b; // 연습 폴더·계획 먼저·되돌림(15차)·잠근 파일(16차) 안내도 화면에는 안 보인다. 붙는 차례가 달라도 모두 지운다
+  do { b = a; for (const re of HIDE) a = a.replace(re, ''); } while (a !== b); return a;
 }
 
 // 괄호 붙여넣기 표식(v2.72, 2026-09-20 사용자 실측): Face 는 요청을 CLI 입력창에 괄호 붙여넣기(ESC[200~ … ESC[201~)로

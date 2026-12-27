@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { lockHit } from './locks.mjs';
 
 /** 이름만으로 비밀 파일로 보는 것 */
 const SECRET_NAME = /^(?:\.env(?:\..+)?|.*\.(?:pem|key|pfx|p12|kdbx|ppk)|id_(?:rsa|dsa|ecdsa|ed25519)|credentials(?:\.json)?|\.npmrc|\.netrc|.*(?:비밀번호|패스워드|password|passwd).*)$/i;
@@ -104,8 +105,8 @@ const deny = (r) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permis
 const NO = '사용자가 이 일을 하지 말라고 했습니다. 다른 방법으로 돌아서 하지 마세요. 이 일 없이 할 수 있는 것을 계속하고, 꼭 필요하면 까닭을 쉬운 말로 알려 주세요.';
 export class Guard {
   /** session(hook) = 훅이 온 대화 카드 · cfg() = { guardOn, secretMode:'ask'|'block'|'off', secretExtra } · onChange(id) = 물음이 생기거나 없어짐 */
-  constructor({ stateDir, port, session, cfg, onChange = () => {}, onEdit = async () => {}, log = () => {}, maxMs = 2 * 3600000 }) {
-    Object.assign(this, { stateDir, port, session, cfg, onChange, onEdit, log, maxMs }); this.asks = new Map(); this.free = new Map();
+  constructor({ stateDir, port, session, cfg, onChange = () => {}, onEdit = async () => {}, locks = () => [], onLock = () => {}, log = () => {}, maxMs = 2 * 3600000 }) {
+    Object.assign(this, { stateDir, port, session, cfg, onChange, onEdit, locks, onLock, log, maxMs }); this.asks = new Map(); this.free = new Map();
     const f = path.join(stateDir, 'guard-key'); try { this.key = fs.readFileSync(f, 'utf8').trim(); } catch {}
     if (!/^[0-9a-f]{48}$/.test(this.key || '')) { this.key = crypto.randomBytes(24).toString('hex'); fs.mkdirSync(stateDir, { recursive: true }); fs.writeFileSync(f, this.key, { mode: 0o600 }); }
   }
@@ -126,6 +127,8 @@ export class Guard {
       const from = path.resolve(rec.practice.from).toLowerCase(), hit = EDIT_TOOLS.test(tool) ? path.resolve(cwd, winPath(input.file_path || input.notebook_path || '')).toLowerCase() : '';
       if (hit === from || hit.startsWith(from + path.sep)) return deny('지금은 연습 폴더에서 일하는 중입니다. 원래 폴더의 파일은 고치지 말고, 지금 작업 폴더에 있는 같은 파일을 고치세요.');
     }
+    const lk = lockHit(tool, input, cwd, this.locks(rec.id)); // 건드리지 말 것(16차): 묻지 않고 막은 뒤 화면에 알린다
+    if (lk) { this.log(`guard ${rec.id} lock`); this.onLock(rec.id, lk); return deny(`사용자가 「${path.basename(lk)}」을(를) 고치거나 지우지 못하게 잠가 두었습니다. 읽는 것은 됩니다. 다른 방법으로 돌아서 바꾸지 마세요. 이것 없이 할 수 있는 일을 계속하고, 꼭 바꿔야 하면 사용자에게 잠금을 풀어 달라고 말하세요.`); }
     const secret = c.secretMode !== 'off', j = judge(tool, input, { cwd, danger: c.guardOn !== false, secret, extra: c.secretExtra || [] });
     if (j?.group === 'secret' && c.secretMode === 'block') { this.log(`guard ${rec.id} secret blocked`); return deny('사용자가 이 비밀 파일을 열지 못하게 해 두었습니다. 내용을 알아내려 하지 말고, 필요하면 사용자에게 말하세요.'); }
     if (j && !this.free.get(rec.id)?.has(j.kind)) {

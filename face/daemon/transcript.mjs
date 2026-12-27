@@ -7,6 +7,7 @@
 //            src = task(작업 알림) · stop-hook · scheduled · peer · resume(v2.82, 시스템이 다시 연 차례 — detail = 전체 글, metaNotice)
 import fs from 'node:fs';
 import { stripFaceNote, stripPasteMarks } from './facenote.mjs';
+import { codexReset } from './limitwait.mjs';
 
 const MAX_ITEMS = 5000;
 // Esc 중단 표식(클로드코드): 사용자 글 또는 도구 결과 전체가 이 문구다. 글 중간에 인용된 것은 해당 없음(^…$).
@@ -91,7 +92,7 @@ export class TranscriptTail {
   poll() {
     if (!fs.existsSync(this.file)) return [];
     const size = fs.statSync(this.file).size;
-    if (size < this.offset) { this.offset = 0; this.partial = Buffer.alloc(0); this.items = []; this.reset = true; this.aiTitle = null; this.firstUser = null; }
+    if (size < this.offset) { this.offset = 0; this.partial = Buffer.alloc(0); this.items = []; this.reset = true; this.limit = null; this.aiTitle = null; this.firstUser = null; }
     if (size === this.offset) return [];
     const fd = fs.openSync(this.file, 'r');
     let buf;
@@ -167,6 +168,7 @@ export class TranscriptTail {
     // 배경형 보조의 완료 알림이 부모가 작업 중(다른 도구 대기 중)에 도착하면 user 메시지가 아니라
     // queue-operation(enqueue, reason absorbed_mid_turn)·attachment(queued_command) 레코드로만 남는다
     // (클로드코드 2.1.268, 2026-09-11 실측: 11개 보조 전부 user 메시지 0건 → 영원히 quiet). 이 두 레코드에서도 완료 신호를 읽는다.
+    if (r.type === 'system' && this.limit && /set to continue automatically/i.test(String(r.content || ''))) { this.limit.native = true; return []; } // Claude 가 스스로 기다렸다 잇는다(16차)
     if (r.type === 'queue-operation') { if (r.operation === 'enqueue' && typeof r.content === 'string') this.noteTaskNotification(r.content, t); return []; }
     if (r.type === 'attachment') { const p = r.attachment?.prompt; if (typeof p === 'string') this.noteTaskNotification(p, t); return []; }
     if (r.type !== 'user' && r.type !== 'assistant') return this.countUnknown(r.type, ['attachment', 'last-prompt', 'mode', 'permission-mode', 'atis-latch', 'ai-title', 'file-history-delta', 'file-history-snapshot', 'system', 'progress', 'queue-operation', 'atis', 'last-user-prompt', 'cost-state']);
@@ -174,6 +176,7 @@ export class TranscriptTail {
     const m = r.message || {}; const c = m.content;
     const out = [];
     if (r.type === 'user') {
+      if (typeof c === 'string' || (c || []).some((b) => b.type === 'text')) this.limit = null;
       if (typeof c === 'string') return this.userText(t, c);
       for (const b of c || []) {
         if (b.type === 'text') out.push(...this.userText(t, b.text));
@@ -189,7 +192,8 @@ export class TranscriptTail {
       }
       return out;
     }
-    if (m.model) this.model = m.model;
+    if (r.isApiErrorMessage) { const q = r.quotaLimits || r.apiErrorParams?.rate_limit_info; if (r.apiError === 'usage_limit_reached' || (r.apiErrorStatus === 429 && q?.status === 'rejected')) this.limit = { at: Date.parse(t) || Date.now(), resetAt: q?.resetsAt ? q.resetsAt * 1000 : null, kind: /five_hour/.test(q?.rateLimitType) ? 'h5' : /seven_day/.test(q?.rateLimitType) ? 'week' : 'other', native: false }; } else this.limit = null;
+    if (m.model && m.model !== '<synthetic>') this.model = m.model;
     for (const b of c || []) {
       if (b.type === 'text') out.push({ t, kind: 'assistant', text: b.text });
       else if (b.type === 'thinking') out.push({ t, kind: 'thinking', text: clip(b.thinking || '(추론 내용 비공개)', 4000) });
@@ -259,8 +263,8 @@ export class TranscriptTail {
       case 'world_state': return [];
       case 'event_msg': {
         if (p.type === 'token_count') { const u = p.info?.last_token_usage || p.info?.total_token_usage; if (u) this.lastUsage = { in: u.input_tokens || 0, out: u.output_tokens || 0, total: u.total_tokens || 0 }; if (p.info?.model_context_window) this.window = p.info.model_context_window; return []; }
-        if (p.type === 'task_started') { this.turnOpen = true; if (p.model_context_window) this.window = p.model_context_window; return []; }
-        if (p.type === 'task_complete') { this.turnOpen = false; this.turnDoneAt = t; return []; } // 코덱스 보조 rollout의 완료 신호(2026-08-31 실측: task_started/complete 7:7)
+        if (p.type === 'task_started') { this.turnOpen = true; this.limit = null; if (p.model_context_window) this.window = p.model_context_window; return []; }
+        if (p.type === 'task_complete') { this.turnOpen = false; if (p.error?.codex_error_info === 'usage_limit_exceeded') { const at = Date.parse(t) || Date.now(); this.limit = { at, resetAt: codexReset(p.error.message, at), kind: 'other', native: false }; } this.turnDoneAt = t; return []; } // 코덱스 보조 rollout의 완료 신호(2026-08-31 실측: task_started/complete 7:7)
         if (p.type === 'turn_aborted') { this.turnOpen = false; return [{ t, kind: 'interrupt' }]; } // Esc 중단(v2.80): 코덱스는 task_complete 없이 turn_aborted 만 남긴다(실측 started 217 · complete 144 · aborted 48)
         if (p.type === 'compacted' || p.type === 'context_compacted') return [{ t, kind: 'compact', text: '' }];
         if (p.type === 'request_user_input' || p.type === 'exec_approval_request' || p.type === 'apply_patch_approval_request') return [{ t, kind: 'ask', text: p.reason || p.command?.join?.(' ') || '승인·답변이 필요합니다' }];

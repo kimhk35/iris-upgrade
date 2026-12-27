@@ -169,8 +169,9 @@
       else if (m.type === 'subtranscript') SubPanel.onTranscript(m);          // 서랍이 보고 있는 보조의 기록
       else if (m.type === 'bg') { bgMap.set(m.id, Array.isArray(m.list) ? m.list : []); render(); Notify.onSubs(m.id, liveN(m.id), SubPanel.list(m.id).length, sessions.find(x => x.id === m.id)); } // 배경 작업(v2.80)
       else if (m.type === 'sessions') { sessions = visibleOnly(m.list); render(); Safe.ring(sessions); }
+      else if (m.type === 'starts') Flow.onStarts(); else if (m.type === 'clash') Flow.clash(m); // 16차
       else if (m.type === 'turns') Safe.onTurns(m.id); // 바꾼 파일(15차)
-      else if (m.type === 'status') { const s = sessions.find(x => x.id === m.id); if (s) { s.status = m.status; if (m.status === 'busy' || m.done) s.lastAt = Date.now(); Unread.done(m, current); render(); if (m.id === current) { Transcript.setBusy(m.status === 'busy'); Follow.sync(); Safe.sync(); } Queue.onStatus(m); Notify.onStatus(m, s, liveN(m.id)); } }
+      else if (m.type === 'status') { const s = sessions.find(x => x.id === m.id); if (s) { s.status = m.status; if (m.status === 'busy' || m.done) s.lastAt = Date.now(); Unread.done(m, current); render(); if (m.id === current) { Transcript.setBusy(m.status === 'busy'); Follow.sync(); Safe.sync(); Flow.sync(); } Queue.onStatus(m); Notify.onStatus(m, s, liveN(m.id)); } }
       else if (m.type === 'replay') { if (m.id === current && term) { term.reset(); term.write(m.data); } }
       else if (m.type === 'output') { if (m.id === current && term) term.write(m.data); }
       else if (m.type === 'localai') LocalSetup.onJob(m.job);
@@ -263,7 +264,7 @@
     IrisStars.setEnergy(sessions.some(s => s.status === 'busy' || viewStatus(s) === 'delegated') ? 0.7 : 0);
     renderComposer(); renderSetup();
     if (current && current !== 'preview') renderHead();
-    Memo.sync(cur()?.id || null); Queue.draw(); Follow.sync(); Side.sync(); Safe.sync(); // 13차 · 15차
+    Memo.sync(cur()?.id || null); Queue.draw(); Follow.sync(); Side.sync(); Safe.sync(); Flow.sync(); // 13차 · 15차 · 16차
   }
   function renderHead() {
     const s = cur(); if (!s) return;
@@ -761,10 +762,16 @@
       btn.disabled = true; let go; try { go = await SendUndo.wait(); } finally { btn.disabled = false; } if (!go || mark() !== was) return;
       line = s && (cur().status === 'busy' || Queue.running(s.id));
     }
+    // 같은 폴더에서 다른 AI 가 일하는 중(16차): 끝나면 시작 · 연습 폴더 · 그냥 하기
+    let how = 'go'; if (!line && (s || folder)) {
+      btn.disabled = true; try { how = await Flow.gate(s, s?.cwd || folder.path, { ...Safe.extra(s), agent: who }); } finally { btn.disabled = false; } if (!how) { ta.focus(); return; } if (cur()?.id !== s?.id) return;
+      if (how === 'practice') Safe.setPractice(true); line = s && (cur().status === 'busy' || Queue.running(s.id)); if (line) how = 'go';
+    }
     try {
       btn.disabled = true; btn.classList.add('busy');
       History.push(typed);
       if (line) { if (!Queue.add(s.id, text)) throw new Error('다음 질문은 20개까지 세울 수 있어요.'); }
+      else if (s && how === 'wait') { await Flow.wait(s, { text, ...Safe.extra(s) }); Safe.sent(s); }
       else if (s) {
         const sent = await api('POST', `/api/sessions/${s.id}/send`, { text, ...Safe.extra(s) }); Safe.sent(s);
         if (cur()?.id === s.id) { Transcript.markNew(null); Transcript.pend(text); } // 터미널처럼 보낸 즉시 요청문 + "요청 전달 중"을 그린다(기록파일을 기다리지 않음)
@@ -773,10 +780,12 @@
       } else {
         if (!folder) { FolderPicker.show(); return; }
         const c = currentSel();
-        const rec = await api('POST', '/api/sessions', { cwd: folder.path, agent: c.agent, model: c.model, expectModel: expectOf(c), effort: c.effort, permission: c.permission, approval: c.approval, sandbox: c.sandbox, mode: c.mode, prompt: text, ...Safe.extra(null) }); Safe.sent(null);
+        const ask = { cwd: folder.path, agent: c.agent, model: c.model, expectModel: expectOf(c), effort: c.effort, permission: c.permission, approval: c.approval, sandbox: c.sandbox, mode: c.mode, prompt: text, ...Safe.extra(null) };
+        if (how === 'wait') { await Flow.wait(null, ask); Safe.sent(null); }
+        else { const rec = await api('POST', '/api/sessions', ask); Safe.sent(null);
         Drafts.sent(draftKey);
         select(rec.id);
-        Transcript.prime(text); // 기록파일이 생기기 전에도 요청문 + "세션 여는 중"을 바로 보여 준다(멈춘 것처럼 보이지 않게)
+        Transcript.prime(text); } // 기록파일이 생기기 전에도 요청문 + "세션 여는 중"을 바로 보여 준다(멈춘 것처럼 보이지 않게)
       }
       Drafts.sent(draftKey); Ask.setBig(false); autoGrow();
       setTimeout(() => LocalUse.refresh(true), 4000);
@@ -1129,13 +1138,16 @@
   Keys.init({ can: () => mode !== 'term' && !Dialog.isOpen() && !Tutorial.isOpen(), has: (k) => k === 'dash' ? dashEnabled : !!window.irisHost }); // 단축키 한눈에(12차)
   // 13차: 다음 질문 줄 세우기 · 이어 묻기 · 메모 · 나중에 다시 보기 · 어디서나 부르기 · 화면 찍기
   const byId = (id) => sessions.find((x) => x.id === id);
-  Queue.init({ session: byId, current: () => current, subs: (id) => SubPanel.running(id), over: (s) => LocalUse.status(s.agent).over, gate: (s) => shareGate([s.agent], { move: s.agent }), focus: () => ta.focus(), change: () => { if (!renaming) render(); },
+  Queue.init({ session: byId, current: () => current, subs: (id) => SubPanel.running(id), over: (s) => LocalUse.status(s.agent).over || Flow.full(s), gate: (s) => shareGate([s.agent], { move: s.agent }), focus: () => ta.focus(), change: () => { if (!renaming) render(); },
     send: async (id, text) => { const s0 = byId(id); await api('POST', `/api/sessions/${id}/send`, { text, ...(s0 ? Safe.extra(s0) : {}) }); if (s0) Safe.sent(s0); if (current === id) { Transcript.markNew(null); Transcript.pend(text); } setTimeout(() => LocalUse.refresh(true), 4000); } });
   Follow.init({ ready: () => ['idle', 'exited', 'dead'].includes(cur()?.status) && mode === 'chat' });
   // 15차: 안심하고 맡기기(app/safe.js)
   Safe.init({ current: () => cur() || null, agent: () => sel.agent, ready: () => ['idle', 'exited', 'dead'].includes(cur()?.status) && mode === 'chat', api, alert: (t) => Dialog.alert(t), confirm: (t, o) => Dialog.confirm(t, o), note: (t) => Notify.push({ title: t, sub: '', status: 'idle', force: true }), put: (t) => Ask.put(t), focus: () => ta.focus(),
     ring: (s, x) => { if (s.id === current && Unread.here()) return; const o = { id: s.id, title: '허락을 기다려요', sub: `${s.title || shortPath(s.cwd)} · ${x.title}`, status: 'attention' }; if (Settings.get().quietAsk) Notify.external({ ...o, force: true }); else Notify.external(o); },
     gone: (id) => { sessions = sessions.filter((x) => x.id !== id); goHome(); }, go: async (t) => { if (ta.value.trim() || attachments.length) { Ask.put(t); return false; } ta.value = t; autoGrow(); await submit(); return true; } });
+  // 16차: 겹치면 알리기 · 사용량 · 건드리지 말 것(app/flow.js)
+  Flow.init({ current: () => cur() || null, session: byId, api, cwd: () => cur()?.cwd || folder?.path || '', agent: (a) => AGENT_NAME[a] || a, alert: (t) => Dialog.alert(t), focus: () => ta.focus(), go: (id) => select(id), move: (a) => shareMove(a),
+    note: (t) => Notify.push({ title: t, sub: '', status: 'idle', force: true }), warn: (o) => Notify.external({ ...o, status: 'attention', force: true }) });
   Memo.init({ session: byId, current: () => current, go: (id) => select(id), post: postCard, focus: () => ta.focus() });
   Later.init({ session: byId, list: () => sessions, post: postCard, redraw: () => render(), fail: (t) => Dialog.alert(t), name: (s) => s.title || shortPath(s.cwd), looking: (id) => id === current && Unread.here(), ring: (o) => Notify.external({ ...o, force: true }) });
   $('#btn-memo').onclick = () => cur() && Memo.open(current);
@@ -1189,6 +1201,8 @@
       { name: '로컬 AI 추천과 설치', words: '올라마 Ollama sLLM 무료 모델 받기', run: () => openLocal() },
       { name: Canvas.isOpen() ? '캔버스 닫기' : '캔버스 열기', key: 'Ctrl+Shift+K', words: '미리보기 문서 파일', when: () => !!cur(), run: () => Canvas.show(!Canvas.isOpen(), { user: true }) },
       { name: '바꾼 파일 보기', words: '되돌리기 취소 원래대로 이전 복구 변경', when: () => !!cur(), run: () => { setMode('chat'); Safe.open(); } },
+      { name: '여러 부탁 되돌리기', words: '거슬러 한꺼번에 처음 모습 이전 시점 되감기', when: () => !!cur(), run: () => { setMode('chat'); Safe.open(true); } },
+      { name: '건드리지 말 것', words: '잠금 잠그기 보호 파일 폴더 막기', run: () => { Settings.show('privacy'); setTimeout(() => document.querySelector('#st-lock-x')?.scrollIntoView({ block: 'center' }), 60); } },
       { name: Safe.plan(cur()) ? '계획 먼저 끄기' : '계획 먼저', words: '순서 설계 미리 허락', when: () => (cur()?.agent || sel.agent) !== 'local', run: () => Safe.setPlan(!Safe.plan(cur())) },
       { name: '연습 폴더', words: '복사 시험 안전 샌드박스', when: () => !cur() && sel.agent !== 'local', run: () => Safe.togglePractice() },
       { name: '대화 내보내기', words: '한글 워드 저장 파일', when: () => !!cur(), run: () => $('#btn-export').click() },

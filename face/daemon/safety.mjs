@@ -7,6 +7,7 @@ import { setClaudeSettings } from './agents.mjs';
 import { Turns } from './turns.mjs';
 import { Guard } from './guard.mjs';
 import { Practice, practiceNote } from './practice.mjs';
+import { lockOf } from './locks.mjs';
 
 /** 계획만 세우는 동안의 권한(두 AI 견주기와 같은 값) */
 const PLAN = { permission: 'plan', approval: 'never', sandbox: 'read-only', mode: 'plan' };
@@ -16,11 +17,11 @@ const low = (p) => path.resolve(p).toLowerCase(), near = (a, b) => { const x = l
 
 export class Safety {
   /** alive(id) = 보조·배경 작업이 남았나 · changed(id) = 차례가 생기거나 바뀜 · list() = 목록 다시 보내기 · trashIds() = 지운 대화의 연습 번호 */
-  constructor({ stateDir, port, sm, settings, alive = () => false, changed = () => {}, list = () => {}, log = () => {}, trashed = () => [] }) {
-    Object.assign(this, { sm, alive, changed, log, trashed, dir: path.join(stateDir, 'practice') }); const cfg = () => settings.get() || {};
-    this.turns = new Turns({ dir: path.join(stateDir, 'turns'), log, enabled: () => cfg().turnsOn !== false, skip: [stateDir] });
+  constructor({ stateDir, port, sm, settings, alive = () => false, changed = () => {}, list = () => {}, log = () => {}, trashed = () => [], clash = () => {} }) {
+    this.cfg = () => settings.get() || {}; this.lockSaid = new Map(); this.lockFree = new Map(); Object.assign(this, { sm, alive, changed, list, clash, log, trashed, dir: path.join(stateDir, 'practice') }); const cfg = () => settings.get() || {};
+    this.turns = new Turns({ dir: path.join(stateDir, 'turns'), log, enabled: () => cfg().turnsOn !== false, skip: [stateDir], locked: (id, f) => !!lockOf(f, this.locks(id)) });
     this.practice = new Practice({ dir: this.dir, turns: this.turns, log });
-    this.guard = new Guard({ stateDir, port, log, cfg, onChange: list, onEdit: (id, f) => this.turns.touch(id, f), session: (h) => this.#who(h) });
+    this.guard = new Guard({ stateDir, port, log, cfg, onChange: list, onEdit: (id, f) => { this.#both(id, f); return this.turns.touch(id, f); }, locks: (id) => this.locks(id), onLock: (id, p) => { this.lockSaid.set(id, p); list(); }, session: (h) => this.#who(h) });
     setClaudeSettings((fast) => this.guard.settingsFile(fast));
     this.now = new Map(); // 대화 → { cwd, shared, quietAt }
     this.timer = setInterval(() => this.#tick(), 700); this.timer.unref?.();
@@ -30,10 +31,21 @@ export class Safety {
     const c = l.filter((r) => h.cwd && low(r.cwd) === low(h.cwd) && r.status === 'busy'); return c.length === 1 ? c[0] : null; // 시작 직후 번호가 바뀐 대화
   }
   async #open(id, cwd, text) {
-    const x = { cwd, shared: false, quietAt: 0 }; for (const [k, y] of this.now) if (k !== id && near(y.cwd, cwd)) x.shared = y.shared = true; // 같은 폴더에서 둘이 일하면 누가 바꿨는지 가를 수 없다
+    const x = { cwd, shared: false, quietAt: 0, at: Date.now() }; for (const [k, y] of this.now) if (k !== id && near(y.cwd, cwd)) x.shared = y.shared = true; // 같은 폴더에서 둘이 일하면 누가 바꿨는지 가를 수 없다
+    this.lockSaid.delete(id); const f = this.lockFree.get(id); if (f) f.used = true;
     this.now.set(id, x); return this.turns.begin(id, cwd, text);
   }
-  async #close(id) { const x = this.now.get(id); if (!x) return; this.now.delete(id); try { const t = await this.turns.end(id, { shared: x.shared }); if (t) this.changed(id); } catch (e) { this.log(`safety end ${id}: ${e.message}`); } }
+  /** 두 AI 가 같은 파일을 고침(16차 31번) — 도구로 고친 것만 안다(Claude) */
+  #both(id, f) { const x = this.now.get(id); if (!x) return; const k = low(f); (x.edits ||= new Set()).add(k); for (const [o, y] of this.now) if (o !== id && y.edits?.has(k) && !(x.said ||= new Set()).has(k)) { x.said.add(k); (y.said ||= new Set()).add(k); this.clash({ id, other: o, file: path.basename(f) }); } }
+  /** 그 폴더에서 지금 일하는 다른 대화. 계획만 세우는 대화는 파일을 고치지 않으므로 뺀다 */
+  overlap(cwd, id = null) { const l = []; if (cwd) for (const [k, x] of this.now) { const r = this.sm.get(k); if (k === id || !r || r.plan || r.agent === 'local' || !near(x.cwd, cwd)) continue; l.push({ id: k, at: x.at, agent: r.agent, title: r.title || '', cwd: x.cwd, owner: r.owner || null }); } return l; }
+  /** 잠근 것(이번만 푼 것은 빼고) */
+  locks(id) { const l = Array.isArray(this.cfg().locks) ? this.cfg().locks : [], f = this.lockFree.get(id)?.paths; return f ? l.filter((x) => !f.has(x)) : l; }
+  freeLock(id) { const p = this.lockSaid.get(id); if (!p) return false; const f = this.lockFree.get(id) || { paths: new Set() }; f.paths.add(p); f.used = this.now.has(id); this.lockFree.set(id, f); this.lockSaid.delete(id); this.list(); return true; }
+  /** 훅이 없는 AI(Codex·Gemini)에게는 잠근 것을 글로 알린다 — 목록이 바뀌었을 때만 */
+  lockNote(agent, cwd, told) { const l = this.locks().filter((x) => near(x, cwd)), key = l.join('|'); return agent === 'claude' || agent === 'local' || key === (told || '') ? { key: told || '', note: '' } : { key, note: l.length ? `[잠근 파일] 사용자가 고치거나 지우지 못하게 잠가 둔 것: ${l.join(', ')}. 읽는 것은 된다. 꼭 바꿔야 하면 하지 말고 사용자에게 먼저 말한다. [잠근 파일 끝]\n\n` : '[잠근 파일] 전에 알린 잠금은 모두 풀렸다. [잠근 파일 끝]\n\n' }; }
+  withLocks(id, text) { const r = this.sm.get(id); if (!r) return text; const n = this.lockNote(r.agent, r.cwd, r.lockTold); if (n.note) { r.lockTold = n.key; this.sm.save(); } return n.note + text; }
+  async #close(id) { const x = this.now.get(id); if (!x) return; this.now.delete(id); try { const t = await this.turns.end(id, { shared: x.shared }); if (t) this.changed(id); } catch (e) { this.log(`safety end ${id}: ${e.message}`); } finally { if (this.lockFree.get(id)?.used && !this.now.has(id)) this.lockFree.delete(id); } }
   /** 보내기 직전(기다린다 — 길어도 4초) */
   async sent(id, text) { const r = this.sm.get(id); if (!r || r.agent === 'local') return; if (this.now.has(id)) { if (r.status === 'busy' || r.status === 'attention') return; await this.#close(id); } await this.#open(id, r.cwd, text); }
   /** 새 대화: 번호가 아직 없어 임시 이름으로 찍고 옮긴다 */
@@ -52,7 +64,7 @@ export class Safety {
     }
   }
   /** 화면 목록에 싣는 것 */
-  info(id) { return { asks: this.guard.list(id) }; }
+  info(id) { const l = this.lockSaid.get(id); return { asks: this.guard.list(id), ...(l ? { lock: path.basename(l) } : {}) }; }
 
   /** 새 대화의 권한·폴더·첫 글을 고친다 → { body, plan, practice } */
   async prepare(b) {
@@ -61,7 +73,7 @@ export class Safety {
     let text = String(b.prompt || '');
     if (b.practice) { const m = await this.practice.make(b.cwd); practice = { key: m.key, from: m.from, left: m.left }; x.cwd = m.path; text = `${practiceNote(m.from, b.agent === 'claude' ? '' : m.guide)}\n\n${text}`; }
     if (b.plan) { plan = { restore: this.#perm(b) }; Object.assign(x, PLAN); text = `${PLAN_NOTE}\n\n${text}`; }
-    x.prompt = text; return { body: x, plan, practice };
+    const n = this.lockNote(b.agent, x.cwd, ''); x.prompt = n.note + text; return { body: x, plan, practice, lockTold: n.key };
   }
   #perm(r) { return { permission: r.permission || '', approval: r.approval || '', sandbox: r.sandbox || '', mode: r.mode || '' }; }
   /** 있는 대화에 보내기: 계획을 시작·끝내느라 권한이 바뀌면 다시 열며 보낸다 → true = 여기서 보냄 */
@@ -81,7 +93,7 @@ export class Safety {
     return u.length ? `[되돌림 알림]${a ? ` 사용자가 이 파일들을 네가 고치기 전으로 되돌렸다: ${a}.` : ''}${c ? ` 사용자가 되돌렸던 이 파일들을 다시 네가 고친 모습으로 놓았다: ${c}.` : ''} 시키지 않으면 다시 고치지 말고, 이 파일을 다룰 때는 지금 내용을 새로 읽는다. [되돌림 알림 끝]\n\n${text}` : text;
   }
   told(id) { const r = this.sm.get(id); if (r?.undone) { r.undone = null; this.sm.save(); } }
-  forget(id) { this.now.delete(id); this.guard.forget(id); this.turns.forget(id); }
+  forget(id) { this.now.delete(id); this.lockSaid.delete(id); this.lockFree.delete(id); this.guard.forget(id); this.turns.forget(id); }
   /** 목록에도 휴지통에도 없는 대화의 연습 폴더 치우기(하루 한 번) */
   sweep() {
     this.turns.sweep(); const keep = new Set([...this.sm.list(), ...this.trashed()].map((r) => r?.practice?.key).filter(Boolean)); let l = []; try { l = fs.readdirSync(this.dir); } catch {}
@@ -91,9 +103,11 @@ export class Safety {
   /** 대화마다의 길: /api/sessions/:id/(turns|guard|practice) → 답할 것 또는 null */
   async route(id, what, method, b, q) {
     if (what === 'guard' && method === 'POST') return { ok: this.guard.answer(id, String(b.k), String(b.how)) };
+    if (what === 'lock' && method === 'POST') { if (b.act === 'free') return { ok: this.freeLock(id) }; this.lockSaid.delete(id); this.list(); return { ok: true }; }
     if (what === 'turns') {
       if (method === 'GET') return q.get('turn') ? this.turns.texts(id, q.get('turn'), q.get('name')) : { list: this.turns.list(id), working: this.now.has(id) };
       if (this.now.has(id)) throw new Error('AI가 아직 일하는 중이에요. 끝난 뒤에 해 주세요.');
+      if (b.from) { const r = await this.turns.rewind(id, String(b.from), b.back !== false); this.#told(id, r.done, b.back !== false); this.changed(id); return r; }
       const r = await this.turns.move(id, String(b.turn), Array.isArray(b.names) ? b.names.map(String) : null, b.back !== false); this.#told(id, r.done, b.back !== false); this.changed(id); return r;
     }
     if (what === 'practice') {

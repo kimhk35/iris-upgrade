@@ -132,10 +132,16 @@
         <section class="st-grp"><h3>개인정보 확인</h3>
           <label class="st-opt"><span class="st-opt-text">보내기 전에 개인정보 확인<small>전화번호·주민번호·학번과 이름·이메일 모양이 있으면 보내기 전에 알려 주고 가릴 수 있어요. 첨부한 한글·워드·엑셀·PPT·PDF·글 파일 속도 봅니다. 이 컴퓨터 안에서만 검사합니다. 사진·스캔 속 글자와 터미널에 직접 친 글, 이름만 적힌 글은 알 수 없어요</small></span><input id="st-privacy" class="sw" type="checkbox"></label></section>
         <section class="st-grp"><h3 class="st-h-row"><span>안심하고 맡기기</span><button id="st-turns-clear" class="text-btn outline" type="button">보관함 비우기</button></h3>
-          <label class="st-opt"><span class="st-opt-text">바꾼 파일 모아 보고 되돌리기<small>부탁을 보내기 직전의 파일을 이 컴퓨터에 보관해요. 대화마다 최근 10번, 14일까지. 파일 8,000개나 300MB가 넘는 폴더는 AI가 직접 고친 파일만 보관해요</small></span><input id="st-turns" class="sw" type="checkbox"></label>
+          <label class="st-opt"><span class="st-opt-text">바꾼 파일 모아 보고 되돌리기<small>부탁을 보내기 직전의 파일을 이 컴퓨터에 보관해요. 대화마다 최근 30번, 14일까지. 파일 8,000개나 300MB가 넘는 폴더는 AI가 직접 고친 파일만 보관해요</small></span><input id="st-turns" class="sw" type="checkbox"></label>
           <label class="st-opt"><span class="st-opt-text">위험한 일은 먼저 묻기<small>여러 파일 지우기, 인터넷에 올리기, 메일 보내기 같은 일 앞에서 멈추고 물어요. Claude만 돼요. 모든 위험을 막지는 못해요</small></span><input id="st-guard" class="sw" type="checkbox"></label>
           <div class="st-opt"><span class="st-opt-text">비밀 파일<small>비밀번호나 열쇠가 든 파일을 AI가 쓰려 할 때. Claude만 돼요</small></span><select id="st-secret" class="pick" aria-label="비밀 파일"><option value="ask">먼저 묻기</option><option value="block">늘 막기</option><option value="off">그냥 두기</option></select></div>
-          <div class="st-opt child"><span class="st-opt-text">더 지킬 이름<small>파일이나 폴더 이름을 쉼표로 나눠 적어요. 예: 가계부.xlsx, 일기</small></span><input id="st-secret-x" class="pick" type="text" maxlength="400" spellcheck="false" aria-label="더 지킬 이름"></div></section>
+          <div class="st-opt child"><span class="st-opt-text">더 지킬 이름<small>파일이나 폴더 이름을 쉼표로 나눠 적어요. 예: 가계부.xlsx, 일기</small></span><input id="st-secret-x" class="pick" type="text" maxlength="400" spellcheck="false" aria-label="더 지킬 이름"></div>
+          <label class="st-opt"><span class="st-opt-text">같은 폴더에서 겹치면 알리기<small>다른 AI가 일하고 있는 폴더에 새 부탁을 보내면, 끝나고 시작할지 먼저 물어요</small></span><input id="st-overlap" class="sw" type="checkbox"></label>
+          <label class="st-opt"><span class="st-opt-text">사용량이 다시 차면 늘 이어 하기<small>묻지 않고 멈춘 곳부터 이어 해요. 컴퓨터와 IRIS가 켜져 있어야 해요. Claude는 창이 열려 있으면 이 설정과 상관없이 스스로 이어 해요</small></span><input id="st-limit" class="sw" type="checkbox"></label></section>
+        <section class="st-grp"><h3>건드리지 말 것</h3>
+          <div class="st-opt"><span class="st-opt-text">잠근 파일과 폴더<small>AI가 읽을 수는 있지만 고치거나 지우지 못해요. Claude는 미리 막고, Codex와 Gemini는 지키라고 알려 준 뒤 바뀌면 알려 드려요. 프로그램 속에서 몰래 바꾸는 것까지 막지는 못해요</small></span></div>
+          <ul id="st-locks" class="fl-locks"></ul>
+          <div class="fl-add"><input id="st-lock-x" class="pick" type="text" maxlength="400" spellcheck="false" placeholder="파일이나 폴더 주소" aria-label="잠글 파일이나 폴더 주소"><button id="st-lock-add" type="button" class="text-btn accent">잠그기</button><button id="st-lock-file" type="button" class="text-btn outline">파일 고르기</button><button id="st-lock-dir" type="button" class="text-btn outline">폴더 고르기</button></div></section>
         <section class="st-grp"><h3 class="st-h-row"><span>문서 앞 판 보관</span><button id="st-docver-clear" class="text-btn outline" type="button">보관함 비우기</button></h3>
           <label class="st-opt"><span class="st-opt-text">AI가 고치기 전 문서를 보관<small>요청이나 도구에 이름이 나온 PPT·워드·한글·엑셀의 사본을 이 컴퓨터에 남겨 캔버스에서 견주고 되돌립니다. 문서마다 최근 10판, 50MB 이하, 14일 뒤 지움(모두 합쳐 500MB까지)</small></span><input id="st-docver" class="sw" type="checkbox"></label></section>
         <section class="st-grp"><h3 class="st-h-row"><span>같은 PC를 여럿이 쓸 때</span><button id="st-winacc" class="text-btn outline" type="button">윈도 계정 나누기 안내</button></h3>
@@ -288,6 +294,8 @@
       <div id="queue" class="queue" role="region" aria-label="다음 질문" hidden></div>
       <!-- 14차: 보내기 취소(app/sendundo.js) -->
       <div id="send-undo" class="ud-bar" role="status" hidden></div>
+      <!-- 16차: 사용량 · 잠근 것 · 기다리는 부탁(app/flow.js) -->
+      <div id="flow-strip" class="safe-strip flow" role="status" hidden></div>
       <!-- 15차: 계획 먼저 · 연습 폴더 켜짐 표시 -->
       <div id="safe-strip" class="safe-strip" role="status" hidden></div>
       <div id="setup" class="setup">
@@ -403,6 +411,7 @@
 <script src="/app/gather.js"></script>
 <script src="/app/answerpic.js"></script>
 <script src="/app/safe.js"></script>
+<script src="/app/flow.js"></script>
 <script src="/app/drafts.js"></script>
 <script src="/app/palette.js"></script>
 <script src="/app/compare.js"></script>

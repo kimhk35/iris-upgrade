@@ -47,14 +47,14 @@ window.Safe = (() => {
   }
 
   // ---------- 바꾼 파일 카드 · 계획 카드(마지막 답 아래) ----------
-  async function load() { const s = opts.current(), my = ++no; if (!s || s.locked) { turns = []; of = null; return draw(); } try { const j = await opts.api('GET', `/api/sessions/${s.id}/turns`); if (my !== no) return; turns = j.list; of = s.id; } catch { if (my !== no) return; turns = []; } draw(); if (isOpen() && dlg.dataset.mode === 'turns') show(); }
+  async function load() { const s = opts.current(), my = ++no; if (!s || s.locked) { turns = []; of = null; return draw(); } try { const j = await opts.api('GET', `/api/sessions/${s.id}/turns`); if (my !== no) return; turns = j.list; of = s.id; } catch { if (my !== no) return; turns = []; } draw(); if (isOpen() && dlg.dataset.mode !== 'practice') show(); }
   function lastAnswer() { const l = chat.querySelectorAll('.msg.user, .msg.assistant'), a = l[l.length - 1]; return opts.ready() && a?.classList.contains('assistant') ? a : null; }
   function put(el, at) { if (!at) return el.remove(); if (el.parentElement === at) return; const low = chat.scrollTop + chat.clientHeight >= chat.scrollHeight - 40, f = at.querySelector(':scope > .follow'); if (f) f.before(el); else at.append(el); if (low) chat.scrollTop = chat.scrollHeight; }
   function draw() {
     const s = opts.current(), at = s ? lastAnswer() : null, t = of === s?.id ? turns.at(-1) : null, show = at && t && (t.files.length || t.none);
     if (show) {
       const n = t.files.length + (t.more || 0), un = t.files.filter((f) => f.undone).length, names = t.files.slice(0, 3).map((f) => f.name.split('/').pop()).join(', ');
-      const h = t.files.length ? `<span class="sf-t" data-t="${esc(`${t.applied ? '진짜 폴더에 넣은' : '이번에 바꾼'} 파일 ${n}개${un ? ` · ${un}개 되돌림` : ''}`)}"></span><span class="sf-n" data-t="${esc(names + (n > 3 ? ' 외' : ''))}"></span>${btn('see', '바뀐 곳 보기')}${un < t.files.length ? btn('undo', '모두 되돌리기') : btn('redo', '다시 적용')}` : `<span class="sf-n" data-t="${esc(`${NONE[t.none] || ''} 이번에 바꾼 것은 되돌릴 수 없어요.`)}"></span>`;
+      const lk = t.files.filter((f) => f.lock && !f.undone), h = t.files.length ? `${lk.length ? `<span class="sf-t bad" data-t="${esc(`잠근 파일 ${lk.length}개가 바뀌었어요`)}"></span>${lk.some((f) => f.can) ? btn('unlock', '잠근 것만 되돌리기') : ''}` : ''}<span class="sf-t" data-t="${esc(`${t.applied ? '진짜 폴더에 넣은' : '이번에 바꾼'} 파일 ${n}개${un ? ` · ${un}개 되돌림` : ''}`)}"></span><span class="sf-n" data-t="${esc(names + (n > 3 ? ' 외' : ''))}"></span>${btn('see', '바뀐 곳 보기')}${un < t.files.length ? btn('undo', '모두 되돌리기') : btn('redo', '다시 적용')}` : `<span class="sf-n" data-t="${esc(`${NONE[t.none] || ''} 이번에 바꾼 것은 되돌릴 수 없어요.`)}"></span>`;
       if (card.dataset.h !== h) { card.dataset.h = h; card.innerHTML = h; }
     }
     put(card, show ? at : null); plans(s, at);
@@ -76,21 +76,35 @@ window.Safe = (() => {
     dlg = document.createElement('div'); dlg.id = 'safe-dlg'; dlg.className = 'srch'; dlg.hidden = true; document.body.append(dlg);
     dlg.addEventListener('click', (e) => {
       if (e.target === dlg || e.target.closest('[data-x]')) return void close(); const f = e.target.closest('[data-f]'); if (e.target.closest('input')) return;
-      const m = e.target.closest('[data-mv]'); if (m) return void move(m.dataset.mv === 'back', m.dataset.n ? [m.dataset.n] : null); if (e.target.closest('[data-apply]')) return void apply(); if (f) { pick.name = f.dataset.f; diff(); }
+      const m = e.target.closest('[data-mv]'); if (m) return void move(m.dataset.mv === 'back', m.dataset.n ? [m.dataset.n] : null); const w = e.target.closest('[data-rw]'); if (w) return void rewind(w.dataset.rw, w.dataset.dir !== 'redo'); const v = e.target.closest('[data-view]'); if (v) { dlg.dataset.mode = v.dataset.view; return void show(); } const k = e.target.closest('[data-lock]'); if (k) return void lockFile(k.dataset.lock); if (e.target.closest('[data-apply]')) return void apply(); if (f) { pick.name = f.dataset.f; diff(); }
     });
     dlg.addEventListener('change', (e) => { if (e.target.matches('.sf-turn')) { pick = { turn: e.target.value, name: null }; show(); } }); dlg.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); });
   }
   const shell = (title, side, foot) => { dlg.innerHTML = `<div class="srch-box sf-box" role="dialog" aria-modal="true" aria-label="${title}"><div class="kp-h"><b>${title}</b>${side}<button type="button" class="icon-btn" data-x title="닫기 (Esc)" aria-label="닫기">✕</button></div><div class="sf-main"><div class="sf-list"></div><div class="sf-diff" tabindex="0"></div></div><div class="kp-foot">${foot}</div></div>`; };
   const when = (t) => new Date(t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
-  function open() { if (!dlg) build(); prev = document.activeElement; dlg.dataset.mode = 'turns'; const t = turns.filter((x) => x.files.length).at(-1); pick = { turn: t?.id, name: null }; dlg.hidden = false; show(); $('[data-x]', dlg)?.focus(); }
+  function open(many = false) { if (!dlg) build(); prev = document.activeElement; dlg.dataset.mode = many ? 'rewind' : 'turns'; const t = turns.filter((x) => x.files.length).at(-1); pick = { turn: t?.id, name: null }; dlg.hidden = false; show(); $('[data-x]', dlg)?.focus(); }
   function close() { if (!isOpen()) return false; dlg.hidden = true; (prev?.isConnected && prev.offsetParent ? prev : $('#composer-text'))?.focus?.(); return true; }
+  /** 여러 부탁을 거슬러 되돌리기(16차 32번): 새것이 위. 어느 부탁 뒤의 모습으로 갈지 고른다 */
+  function showMany(msg) {
+    const l = turns.filter((x) => x.files.length || x.none), live = (t) => t.files.some((f) => f.can && !f.undone), first = l.findIndex((t) => t.files.some((f) => f.undone)), gaps = l.filter((t) => t.none || t.loose).length;
+    shell('여러 부탁 되돌리기', '<span class="srch-n"></span>', `<span class="sf-msg" role="status">${esc(msg || (gaps ? '폴더가 커서 일부만 보관한 부탁이 있어요. 그 부탁이 바꾼 것은 남을 수 있어요.' : '되돌린 뒤에도 「다시 적용」으로 돌아올 수 있어요.'))}</span>${first >= 0 ? `<button type="button" class="text-btn outline" data-rw="${l[first].id}" data-dir="redo">다시 적용</button>` : ''}<button type="button" class="text-btn" data-view="turns">파일마다 보기</button>`); $('.sf-box', dlg).classList.add('one');
+    const after = (i) => l.slice(i + 1).some(live), row = (t, i) => { const n = t.files.length + (t.more || 0), un = n > 0 && t.files.every((f) => f.undone || !f.can) && t.files.some((f) => f.undone); return `<li class="${un ? 'un' : ''}"><time>${when(t.at)}</time><span>${esc(t.text.replace(/\s+/g, ' ').slice(0, 80) || '부탁')}<small>${un ? '되돌림' : n ? `파일 ${n}개` : '되돌릴 수 없음'}</small></span>${after(i) ? `<button type="button" class="text-btn outline" data-rw="${l[i + 1].id}">이때 모습으로</button>` : i === l.length - 1 && !un ? '<small>지금 모습</small>' : ''}</li>`; };
+    $('.sf-list', dlg).innerHTML = l.length ? `<ol class="sf-many">${l.map(row).reverse().join('')}<li><time></time><span>부탁하기 전 처음 모습${turns.length >= 30 ? '<small>보관한 30번 앞</small>' : ''}</span>${l.some(live) ? `<button type="button" class="text-btn outline" data-rw="${l[0].id}">처음 모습으로</button>` : ''}</li></ol>` : '<p class="sf-empty">이 대화에서 바꾼 파일이 아직 없어요.</p>';
+  }
+  async function rewind(from, back) {
+    if (move.on) return; move.on = true; for (const b of dlg.querySelectorAll('[data-rw]')) b.disabled = true;
+    try { const id = of, r = await opts.api('POST', `/api/sessions/${id}/turns`, { from, back }), msg = kept(r, back ? '되돌렸어요' : '다시 적용했어요'); if (opts.current()?.id !== id) return; turns = (await opts.api('GET', `/api/sessions/${id}/turns`)).list; draw(); if (isOpen()) show(msg); }
+    catch (e) { opts.alert(e.message); if (isOpen()) show(); } finally { move.on = false; }
+  }
+  async function lockFile(name) { const f = turns.find((x) => x.id === pick.turn)?.files.find((x) => x.name === name); if (!f) return; const off = Flow.locked(f.path); if (off) return void opts.note('설정의 「건드리지 말 것」에서 풀 수 있어요'); try { await Flow.lock(f.path); show(`「${name}」을 잠갔어요. 이제 AI가 고치지 못해요.`); } catch (e) { opts.alert(e.message); } }
   function show(msg = '') {
+    if (dlg.dataset.mode === 'rewind') return showMany(msg);
     const l = turns.filter((x) => x.files.length), t = l.find((x) => x.id === pick.turn) || l.at(-1); if (!t) { shell('바꾼 파일', '<span class="srch-n"></span>', ''); $('.sf-list', dlg).innerHTML = '<p class="sf-empty">이 대화에서 바꾼 파일이 아직 없어요.</p>'; return; }
     pick.turn = t.id; const un = t.files.filter((f) => f.undone).length;
     const notes = [t.shared ? '같은 폴더에서 다른 대화도 함께 일해서, 그 대화가 바꾼 파일이 섞였을 수 있어요.' : '', t.loose ? '폴더가 커서 AI가 직접 고친 파일만 모았어요. 명령으로 바꾼 파일은 빠져 있을 수 있어요.' : '', t.more ? `파일이 많아 ${t.more}개는 싣지 못했어요.` : ''].filter(Boolean).join(' ');
     shell('바꾼 파일', `<select class="pick sf-turn" aria-label="부탁 고르기">${l.slice().reverse().map((x) => `<option value="${x.id}"${x.id === t.id ? ' selected' : ''}>${when(x.at)} ${esc(x.text.replace(/\s+/g, ' ').slice(0, 40) || '부탁')} (${x.files.length})</option>`).join('')}</select><span class="srch-n"></span>`,
-      `<span class="sf-msg" role="status">${esc(msg || notes)}</span>${un ? '<button type="button" class="text-btn outline" data-mv="redo">모두 다시 적용</button>' : ''}${un < t.files.length ? '<button type="button" class="text-btn accent" data-mv="back">모두 되돌리기</button>' : ''}`);
-    $('.sf-list', dlg).innerHTML = t.files.map((f) => `<div class="sf-f${f.undone ? ' un' : ''}" data-f="${esc(f.name)}"><button type="button" class="sf-o"><em class="k-${f.kind}">${f.undone ? '되돌림' : KIND[f.kind]}</em><span title="${esc(f.path)}">${esc(f.name)}</span></button>${f.can ? `<button type="button" class="text-btn" data-mv="${f.undone ? 'redo' : 'back'}" data-n="${esc(f.name)}">${f.undone ? '다시 적용' : '되돌리기'}</button>` : `<small>${f.why === 'secret' ? '비밀 파일' : '큰 파일'}</small>`}</div>`).join('');
+      `<span class="sf-msg" role="status">${esc(msg || notes)}</span>${un ? '<button type="button" class="text-btn outline" data-mv="redo">모두 다시 적용</button>' : ''}${un < t.files.length ? '<button type="button" class="text-btn accent" data-mv="back">모두 되돌리기</button>' : ''}${l.length > 1 ? '<button type="button" class="text-btn" data-view="rewind">여러 부탁 되돌리기</button>' : ''}`);
+    $('.sf-list', dlg).innerHTML = t.files.map((f) => `<div class="sf-f${f.undone ? ' un' : ''}" data-f="${esc(f.name)}"><button type="button" class="sf-o"><em class="k-${f.kind}">${f.undone ? '되돌림' : KIND[f.kind]}</em><span title="${esc(f.path)}">${esc(f.name)}</span></button>${f.kind !== 'gone' && !f.undone ? `<button type="button" class="text-btn sf-lk" data-lock="${esc(f.name)}" title="AI가 더는 고치지 못하게 해요">${Flow.locked(f.path) ? '잠김' : '잠그기'}</button>` : ''}${f.can ? `<button type="button" class="text-btn" data-mv="${f.undone ? 'redo' : 'back'}" data-n="${esc(f.name)}">${f.undone ? '다시 적용' : '되돌리기'}</button>` : `<small>${f.why === 'secret' ? '비밀 파일' : '큰 파일'}</small>`}</div>`).join('');
     if (!t.files.some((f) => f.name === pick.name)) pick.name = (t.files.find((f) => f.kind === 'edit') || t.files[0]).name; diff();
   }
   async function diff() {
@@ -144,12 +158,12 @@ window.Safe = (() => {
   function init(o) {
     opts = o; chat = $('#chat'); card = document.createElement('div'); card.className = 'sf-card'; planCard = document.createElement('div'); planCard.className = 'sf-card plan'; for (const c of [card, planCard]) c.addEventListener('click', (e) => {
       const k = e.target.closest('[data-sf]')?.dataset.sf; if (!k) return; e.stopPropagation(); const t = turns.at(-1);
-      if (k === 'see') open(); else if (k === 'undo' || k === 'redo') move(k === 'undo', null, t.id); else if (k === 'go') start(); else if (k === 'fix') { setPlan(true); opts.put('계획을 이렇게 바꿔 주세요: '); } else if (k === 'quit') { setPlan(false); opts.note('계획을 접었어요. 다음 부탁부터는 평소처럼 일해요'); }
+      if (k === 'see') open(); else if (k === 'unlock') move(true, t.files.filter((f) => f.lock).map((f) => f.name), t.id); else if (k === 'undo' || k === 'redo') move(k === 'undo', null, t.id); else if (k === 'go') start(); else if (k === 'fix') { setPlan(true); opts.put('계획을 이렇게 바꿔 주세요: '); } else if (k === 'quit') { setPlan(false); opts.note('계획을 접었어요. 다음 부탁부터는 평소처럼 일해요'); }
     });
     $('#btn-plan').onclick = () => { setPlan(!plan(opts.current())); opts.focus(); }; $('#btn-practice').onclick = () => { practice = !practice; sync(); opts.focus(); };
     $('#safe-strip').addEventListener('click', (e) => { const k = e.target.closest('[data-off]')?.dataset.off; if (k === 'plan') setPlan(false); else if (k === 'practice') { practice = false; sync(); } });
     $('#pr-band').addEventListener('click', (e) => { const k = e.target.closest('[data-pr]')?.dataset.pr; if (k === 'see') review(); else if (k === 'drop') drop(); });
     new MutationObserver(() => draw()).observe(chat, { childList: true }); document.addEventListener('iris:agent', () => strip()); sync();
   }
-  return { init, sync, plan, setPlan, extra, sent, ring, dress, open, close, isOpen, lines, onTurns: (id) => { if (id === opts.current()?.id) load(); }, togglePractice: () => $('#btn-practice').click(), waiting: (s) => (s?.asks || []).length > 0 };
+  return { init, sync, plan, setPlan, extra, sent, ring, dress, open, close, isOpen, lines, onTurns: (id) => { if (id === opts.current()?.id) load(); }, setPractice: (on) => { practice = on; sync(); }, togglePractice: () => $('#btn-practice').click(), waiting: (s) => (s?.asks || []).length > 0 };
 })();
