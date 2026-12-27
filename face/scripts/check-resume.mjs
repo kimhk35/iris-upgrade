@@ -119,9 +119,9 @@ ok(!sm6.live.has('s1'), '끝난 대화: 살아 있지 않음(보내기 길이 �
 const r6b = sm6.resume('s1', { prompt: '이어서 표를 정리해 줘' });
 ok(r6b.status === 'busy' && r6b.cmdline.includes('--resume 88888888-8888-4888-8888-888888888888') && sm6.live.get('s1')?.pendingPrompt === '이어서 표를 정리해 줘', '끝난 대화에 보낸 글 = 재개 첫 요청(같은 세션 id)');
 fs.rmSync(dir6, { recursive: true, force: true });
-const sendRoute = server.slice(server.indexOf("action === 'send'"), server.indexOf("action === 'send'") + 1400);
-ok(/if \(!sm\.live\.has\(id\)\)/.test(sendRoute) && /sm\.resume\(id, \{ prompt: text \}\)/.test(sendRoute) && /resumed: true/.test(sendRoute), 'server.mjs: 끝난 대화에 보내면 resume(prompt=글) · resumed:true');
-ok(/!rec0\.sessionId\) return json\(res, 409, \{ error: '[^']*[가-힣]/.test(sendRoute), 'server.mjs: 이어 열 수 없는 대화는 한국어 안내(409)');
+const sendRoute = server.slice(server.indexOf('async function sendNow('), server.indexOf('async function sendNow(') + 1400), sendCall = server.slice(server.indexOf("action === 'send'"), server.indexOf("action === 'send'") + 1400); // 16차: 보내는 길을 sendNow 하나로
+ok(/if \(!sm\.live\.has\(id\)\)/.test(sendRoute) && /sm\.resume\(id, \{ prompt: text \}\)/.test(sendRoute) && /resumed: true/.test(sendRoute) && /await sendNow\(id, text/.test(sendCall) && /resumed: true/.test(sendCall), 'server.mjs: 끝난 대화에 보내면 resume(prompt=글) · resumed:true');
+ok(/!rec0\.sessionId\) throw Object\.assign\(new Error\('[^']*[가-힣][^']*'\), \{ code: 409 \}/.test(sendRoute) && /e\.code === 409\) return json\(res, e\.code, \{ error: e\.message \}/.test(sendCall), 'server.mjs: 이어 열 수 없는 대화는 한국어 안내(409)');
 ok(/sent\?\.resumed/.test(src('app/main.js')), 'main.js: 다시 열어 보냈다는 알림');
 
 fs.rmSync(dir, { recursive: true, force: true });

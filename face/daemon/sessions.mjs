@@ -41,6 +41,8 @@ const WORKING_RE = /(esc to interrupt|ctrl\+c to interrupt|Cogitating|Thinking�
 // ATTENTION_RE(Esc to cancel)에 걸리므로 이 줄을 작업 중으로 먼저 잡아야 노란불로 잘못 바뀌지 않는다.
 const SPINNER_RE = /^\s*(?:[✢✶✻✽✳·•*]\s*([A-Za-z가-힣][A-Za-z가-힣 ]{1,30}…)|[⠁-⣿]\s+([A-Za-z가-힣][A-Za-z가-힣 ]{1,30}(?:…|\.\.\.)))/;
 // 주의: 답변 본문에도 흔히 나오는 낱말("승인" 등)은 넣지 않는다 — 2026-09-10 "ISBN 승인" 답변이 노란불(확인 필요)로 오판된 사례.
+// 사용량이 다시 차기를 Claude 가 스스로 기다리는 줄(16차 실측: "Continuing automatically at 2:44pm · esc to cancel") — 답할 것이 없으므로 확인 물음으로 보지 않는다
+const LIMIT_WAIT_RE = /Continuing (?:automatically|shortly)[^\n]*esc to cancel/gi;
 const ATTENTION_RE = /(Do you trust|trust the contents|Press t to trust|enter to review hooks|Yes, continue|Yes, proceed|\(y\/n\)|\[Y\/n\]|Press enter|Esc to cancel|Enter to confirm|Enter to select|Do you want to proceed\?|Would you like to proceed\?|Ready to submit|Submit answers|1\. Yes|허용하시겠|계속하시겠|승인하시겠|승인할까요)/i; // v2.50: AskUserQuestion 답 검토 화면(❯ 1. Submit answers)·번호 없는 승인 화면도 노란불
 // 코덱스 시작 시 업데이트 물음(대화형 3지선다) — idleCheck가 2(Skip)로 자동 응답한다
 const CODEX_UPDATE_PROMPT_RE = /Update available[\s\S]*2\. Skip/;
@@ -199,6 +201,8 @@ export class SessionManager {
     if (t.result !== 'unchanged') this.hooks.onLog?.(`[trust] ${agent} ${cwd} → ${t.result}`);
     // 1년 열쇠(v2.84, 2026-10-15 "Login expired" 사고): 살아 있으면 클로드 세션은 30일 /login 열쇠 대신 그것을 쓴다(daemon/auth.mjs).
     if (agent === 'claude') { const k = applyLongKey(env, { configDir: CLAUDE_CONFIG_DIR }); if (k.applied) this.hooks.onLog?.('[auth] long key → session'); }
+    // 17차: 새 Claude 모델은 할 일 도구가 기본으로 꺼져 있다(CLI 2.1.233부터). 진행판을 켠 때만 다시 켠다.
+    if (agent === 'claude' && this.hooks.todoTools?.() !== false) env.CLAUDE_CODE_ENABLE_TODO_TOOLS = '1';
     return pty.spawn(cmd.file, cmd.args, { name: 'xterm-256color', cols, rows, cwd, env, useConpty: true });
   }
 
@@ -299,7 +303,7 @@ export class SessionManager {
     const composerHolds = (screen) => { const s = flat(screen); return !WORKING_RE.test(screen) && ((tail && s.includes(tail)) || (head && s.includes(head))); };
     const verify = (n) => {
       if (!alive()) return;
-      const screen = this.screenText(id, 10);
+      const screen = this.screenText(id, 10).replace(LIMIT_WAIT_RE, '');
       if (WORKING_RE.test(screen)) { log(`enter ok (${n}) working`); return; }
       if (!composerHolds(screen)) { log(`enter ok (${n})`); return; }
       if (ATTENTION_RE.test(screen)) { log(`enter (${n}): 확인 프롬프트가 떠 있어 재시도하지 않음`); return; }
@@ -328,7 +332,7 @@ export class SessionManager {
     const rec = this.sessions.get(id); const st = this.live.get(id);
     if (!rec || !st) return;
     st.timer = null;
-    const tail = this.screenText(id, 14);
+    const tail = this.screenText(id, 14).replace(LIMIT_WAIT_RE, '');
     const lines = tail.split('\n');
     const spinner = lines.map(l => l.match(SPINNER_RE)).find(Boolean);
     // 화면 맨 아래 4줄 안에 "빈 입력 프롬프트"(❯ › > 만 있는 줄; 입력틀 테두리·상태줄이 그 아래 1~3줄)가 보이면 대기가 우선 —
@@ -370,6 +374,8 @@ export class SessionManager {
     for (let y = 0; y < st.screen.rows; y++) { const l = buf.getLine(y)?.translateToString(true) ?? ''; if (l.trim()) lines.push(l); }
     return lines.slice(-n).join('\n');
   }
+  /** Claude 화면에 「사용량이 다시 차면 스스로 이어 함」 줄이 떠 있나(16차) */
+  limitWaiting(id) { return this.screenText(id, 14).search(LIMIT_WAIT_RE) >= 0; }
   /** 새 세션 이름 짓기(비동기): 헤드리스 Haiku → 실패하면 첫 요청문 한 줄. 끝나면 titlePending을 내린다. */
   nameSession(id, prompt) {
     const log = (m) => this.hooks.onLog?.(`${id} ${m}`);

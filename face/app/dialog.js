@@ -47,7 +47,7 @@ window.Dialog = (() => {
     });
   }
   const run = (opts) => { const p = queue.then(() => open(opts)); queue = p.catch(() => {}); return p; };
-  const alert = (message) => run({ message, confirm: false });
+  const alert = (message) => { const s = String(message ?? ''), p = window.Plain && s && !/[가-힣]/.test(s) ? Plain.error(s) : null; return run({ message: p ? `${p.t}${p.s ? ` ${p.s}` : ''}\n\n원래 글: ${s.slice(0, 600)}` : message, confirm: false }); }; // 영어 오류는 쉬운 말과 함께(17차)
   const confirm = (message, opts = {}) => run({ message, confirm: true, ...opts });
   /** 단추 셋(확인·다른 선택·취소) → 'ok' | 'extra' | 'cancel'. html 은 우리 코드가 만든 신뢰 문자열만. */
   const choose = (opts) => run({ confirm: true, ...opts }).then((v) => (v === 'extra' ? 'extra' : v ? 'ok' : 'cancel'));

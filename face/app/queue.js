@@ -38,7 +38,7 @@ window.Queue = (() => {
   function draw() {
     if (!box) return; const id = opts.current(), q = of(id), s = opts.session(id); box.hidden = !q?.list.length; if (box.hidden) { box._h = box.innerHTML = ''; return; }
     const dead = ['exited', 'dead', 'orphan'].includes(s?.status);
-    const say = { stop: '작업을 멈춰서 기다리고 있어요', share: '내 몫을 다 써서 기다리고 있어요', again: 'IRIS를 다시 켜서 기다리고 있어요', err: `보내지 못했어요. ${q.err || ''}` }[q.why] || (dead ? '끝난 대화라 기다리고 있어요' : s?.status === 'attention' ? 'AI가 허락을 기다리는 중이라 보내지 않고 있어요' : '답이 끝나면 차례로 보내요');
+    const say = { stop: '작업을 멈춰서 기다리고 있어요', share: s?.limit ? '사용량이 다시 차면 보내요' : '내 몫을 다 써서 기다리고 있어요', again: 'IRIS를 다시 켜서 기다리고 있어요', err: `보내지 못했어요. ${q.err || ''}` }[q.why] || (dead ? '끝난 대화라 기다리고 있어요' : s?.status === 'attention' ? 'AI가 허락을 기다리는 중이라 보내지 않고 있어요' : '답이 끝나면 차례로 보내요');
     const h = `<div class="q-h"><b>다음 질문 ${q.list.length}개</b><span>${esc(say)}</span>${q.why || dead ? '<button type="button" class="text-btn accent" data-q="go">이어서 보내기</button>' : ''}</div><ol>${q.list.map((x) => { const [t, f] = x.t.split('\n\n[첨부 파일]\n'); return `<li><span title="${esc(t)}">${esc(t.replace(/\s+/g, ' ').slice(0, 200))}${f ? `<small>첨부 ${f.split('\n').filter(Boolean).length}개</small>` : ''}</span>${x.sending ? '<small>보내는 중</small>' : `<button type="button" class="text-btn" data-q="now" data-k="${x.k}" title="답하는 중이어도 바로 보내요">지금 보내기</button><button type="button" class="text-btn" data-q="del" data-k="${x.k}">빼기</button>`}</li>`; }).join('')}</ol>`;
     if (box._h !== h) box._h = box.innerHTML = h;
   }

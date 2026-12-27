@@ -232,6 +232,7 @@ function quitAll() {
   })();
   return quitFlow;
 }
+ipcMain.handle('iris:pick', async (e, dir) => { if (!win || win.isDestroyed() || e.sender !== win.webContents) return []; const r = await require('electron').dialog.showOpenDialog(win, { title: dir ? '잠글 폴더 고르기' : '잠글 파일 고르기', properties: [dir ? 'openDirectory' : 'openFile', 'multiSelections'] }); return r.canceled ? [] : r.filePaths; }); // 건드리지 말 것 고르기(16차)
 ipcMain.handle('iris:quit-all', () => { quitAll(); return true; }); // 화면 ⏻(페이지가 이미 확인을 받음)
 
 async function main() {

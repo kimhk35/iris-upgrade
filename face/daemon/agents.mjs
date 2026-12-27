@@ -187,6 +187,10 @@ export function permLabel(s) {
 /** 클로드 기록파일 폴더 이름: cwd에서 영숫자 외 전부 '-' (2026-09-08 실측 규칙) */
 export const claudeProjectSlug = (cwd) => cwd.replace(/[^A-Za-z0-9]/g, '-');
 
+/** 15차: 데몬이 주는 Claude 설정 파일(묻기 훅 + 빠른 모드). 안 정했으면(검사 등) 옛 방식 그대로 */
+let claudeSettings = null; export const setClaudeSettings = (f) => { claudeSettings = f; };
+const settingsArgs = (fast) => { let f = null; try { f = claudeSettings?.(fast); } catch {} f ||= fast ? fastSettingsFile() : null; return f ? ['--settings', f] : []; };
+
 /** @returns {{ file:string, args:string[], sessionId?:string, recordPath?:string, resumeCmd:string, cmdline:string }} */
 export function buildCommand(sel, cwd, { resumeId } = {}) {
   const s = normalize(sel);
@@ -204,7 +208,7 @@ export function buildCommand(sel, cwd, { resumeId } = {}) {
   }
   if (s.agent === 'claude') {
     const sessionId = resumeId || randomUUID();
-    const base = ['claude', '--chrome', '--model', s.modelActual || s.model, '--effort', s.effort, ...(s.permission ? ['--permission-mode', s.permission] : []), ...(isFastClaude(s.model, s.modelActual) ? ['--settings', fastSettingsFile()] : [])];
+    const base = ['claude', '--chrome', '--model', s.modelActual || s.model, '--effort', s.effort, ...(s.permission ? ['--permission-mode', s.permission] : []), ...settingsArgs(isFastClaude(s.model, s.modelActual))];
     const args = resumeId ? [...base, '--resume', resumeId] : [...base, '--session-id', sessionId];
     const recordPath = path.join(CLAUDE_CONFIG_DIR, 'projects', claudeProjectSlug(cwd), `${sessionId}.jsonl`);
     return { file: 'cmd.exe', args: ['/c', ...args], sessionId, recordPath, resumeCmd: `claude --resume ${sessionId}`, cmdline: args.join(' ') };

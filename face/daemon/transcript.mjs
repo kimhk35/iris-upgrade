@@ -7,6 +7,8 @@
 //            src = task(작업 알림) · stop-hook · scheduled · peer · resume(v2.82, 시스템이 다시 연 차례 — detail = 전체 글, metaNotice)
 import fs from 'node:fs';
 import { stripFaceNote, stripPasteMarks } from './facenote.mjs';
+import { codexReset } from './limitwait.mjs';
+import { Todos, Asks } from './watch.mjs';
 
 const MAX_ITEMS = 5000;
 // Esc 중단 표식(클로드코드): 사용자 글 또는 도구 결과 전체가 이 문구다. 글 중간에 인용된 것은 해당 없음(^…$).
@@ -37,6 +39,7 @@ export class TranscriptTail {
     //   bg     = 작업 id → { t(ms), kind:'bash'|'monitor', desc, until(ms|null) }. 끝 = finishedByTask(알림의 task-id) · TaskStop · 감시 만료.
     //   toolIn = 도구 호출 id → { name, desc, task } (결과가 올 때 설명·멈출 대상을 찾는 재료)
     this.bg = new Map(); this.toolIn = new Map();
+    this.todos = new Todos(); this.asks = new Asks(); // 할 일 목록 · 부탁마다 쓴 양(17차, watch.mjs)
   }
   /** 아직 안 끝난 배경 작업(v2.80). 메인이 대기여도 이게 있으면 화면은 '작업 중(배경)'으로 본다.
    *  sinceMs = 지금 CLI 프로세스가 뜬 시각 — 그 전에 시작한 작업은 프로세스와 함께 죽었으므로(재개·데몬 재시작) 세지 않는다.
@@ -91,7 +94,7 @@ export class TranscriptTail {
   poll() {
     if (!fs.existsSync(this.file)) return [];
     const size = fs.statSync(this.file).size;
-    if (size < this.offset) { this.offset = 0; this.partial = Buffer.alloc(0); this.items = []; this.reset = true; this.aiTitle = null; this.firstUser = null; }
+    if (size < this.offset) { this.offset = 0; this.partial = Buffer.alloc(0); this.items = []; this.reset = true; this.limit = null; this.aiTitle = null; this.firstUser = null; this.todos = new Todos(); this.asks = new Asks(); }
     if (size === this.offset) return [];
     const fd = fs.openSync(this.file, 'r');
     let buf;
@@ -113,7 +116,8 @@ export class TranscriptTail {
       for (const it of items) {
         it.i = ++this.seq; out.push(it);
         if (this.firstUser == null && it.kind === 'user' && it.text && it.text !== '[이미지]') this.firstUser = it.text;
-        if (it.kind === 'tool' || it.kind === 'subagent') this.tools++;
+        if (it.kind === 'tool' || it.kind === 'subagent') { this.tools++; this.asks.tool(); }
+        if (it.kind === 'user' && it.text !== '[이미지]') { this.asks.add(it.t, it.text); this.todos.ask(); } else this.asks.touch(it.t, it.kind === 'notice');
         if (it.t) { if (!this.firstT) this.firstT = it.t; this.lastT = it.t; }
       }
     }
@@ -138,6 +142,7 @@ export class TranscriptTail {
       if (r.model) this.model = r.model;
       if (r.input_tokens != null) { // 입력 토큰이 적힌 줄만(도구 호출 줄은 출력만 있어 컨텍스트 계기판을 0 으로 덮었다)
         const inn = (r.input_tokens || 0) + (r.cache_read_tokens || 0);
+        this.asks.use(`g${r.step_index}`, (r.input_tokens || 0) + (r.output_tokens || 0));
         this.lastUsage = { in: inn, out: r.output_tokens || 0, total: inn + (r.output_tokens || 0) };
       }
       const out = [];
@@ -167,6 +172,7 @@ export class TranscriptTail {
     // 배경형 보조의 완료 알림이 부모가 작업 중(다른 도구 대기 중)에 도착하면 user 메시지가 아니라
     // queue-operation(enqueue, reason absorbed_mid_turn)·attachment(queued_command) 레코드로만 남는다
     // (클로드코드 2.1.268, 2026-09-11 실측: 11개 보조 전부 user 메시지 0건 → 영원히 quiet). 이 두 레코드에서도 완료 신호를 읽는다.
+    if (r.type === 'system' && this.limit && /set to continue automatically/i.test(String(r.content || ''))) { this.limit.native = true; return []; } // Claude 가 스스로 기다렸다 잇는다(16차)
     if (r.type === 'queue-operation') { if (r.operation === 'enqueue' && typeof r.content === 'string') this.noteTaskNotification(r.content, t); return []; }
     if (r.type === 'attachment') { const p = r.attachment?.prompt; if (typeof p === 'string') this.noteTaskNotification(p, t); return []; }
     if (r.type !== 'user' && r.type !== 'assistant') return this.countUnknown(r.type, ['attachment', 'last-prompt', 'mode', 'permission-mode', 'atis-latch', 'ai-title', 'file-history-delta', 'file-history-snapshot', 'system', 'progress', 'queue-operation', 'atis', 'last-user-prompt', 'cost-state']);
@@ -174,6 +180,7 @@ export class TranscriptTail {
     const m = r.message || {}; const c = m.content;
     const out = [];
     if (r.type === 'user') {
+      if (typeof c === 'string' || (c || []).some((b) => b.type === 'text')) this.limit = null;
       if (typeof c === 'string') return this.userText(t, c);
       for (const b of c || []) {
         if (b.type === 'text') out.push(...this.userText(t, b.text));
@@ -182,27 +189,29 @@ export class TranscriptTail {
           if (/^Async agent launched successfully/.test(tx)) continue; // 배경형 보조: 끝은 <task-notification>이 알린다
           if (this.calls.has(b.tool_use_id)) this.finished.set(b.tool_use_id, t); // 동기형 보조의 최종 보고 = 완료
           if (INTERRUPT_RE.test(tx)) { out.push({ t, kind: 'interrupt' }); continue; } // 도구 실행 중 Esc
-          this.noteBackground(b.tool_use_id, tx, t);
-          out.push(withDocs({ t, kind: 'tool_result', text: clip(tx, 6000), error: !!b.is_error }, tx));
+          this.noteBackground(b.tool_use_id, tx, t); this.todos.result(b.tool_use_id, tx);
+          out.push(withDocs({ t, kind: 'tool_result', text: clip(tx, 6000), error: !!b.is_error, tid: b.tool_use_id }, tx));
         }
         else if (b.type === 'image') out.push({ t, kind: 'user', text: '[이미지]' });
       }
       return out;
     }
-    if (m.model) this.model = m.model;
+    if (r.isApiErrorMessage) { const q = r.quotaLimits || r.apiErrorParams?.rate_limit_info; if (r.apiError === 'usage_limit_reached' || (r.apiErrorStatus === 429 && q?.status === 'rejected')) this.limit = { at: Date.parse(t) || Date.now(), resetAt: q?.resetsAt ? q.resetsAt * 1000 : null, kind: /five_hour/.test(q?.rateLimitType) ? 'h5' : /seven_day/.test(q?.rateLimitType) ? 'week' : 'other', native: false }; } else this.limit = null;
+    if (m.model && m.model !== '<synthetic>') this.model = m.model;
     for (const b of c || []) {
-      if (b.type === 'text') out.push({ t, kind: 'assistant', text: b.text });
+      if (b.type === 'text') out.push({ t, kind: 'assistant', text: b.text, ...(r.isApiErrorMessage ? { err: true } : {}) });
       else if (b.type === 'thinking') out.push({ t, kind: 'thinking', text: clip(b.thinking || '(추론 내용 비공개)', 4000) });
       else if (b.type === 'tool_use') {
         if (b.name === 'AskUserQuestion') out.push({ t, kind: 'ask', text: (b.input?.questions || []).map(q => q.question).join('\n') });
         else if (b.name === 'Agent' || b.name === 'Task') { this.sidechain.add(b.id); this.calls.set(b.id, { t, desc: clip(b.input?.description || '', 120) }); out.push({ t, kind: 'subagent', n: this.sidechain.size, detail: clip(b.input?.description || '', 120), callId: b.id }); } // 서브에이전트 기록은 <세션id>\subagents\agent-*.jsonl 별도 파일(subagents.mjs가 읽는다)
         else {
           if (b.name === 'Bash' || b.name === 'Monitor' || b.name === 'TaskStop' || b.name === 'KillShell') this.toolIn.set(b.id, { name: b.name, desc: clip(b.input?.description || '', 120), task: b.input?.task_id || b.input?.shell_id || null });
-          const files = writtenFiles(b.name, b.input);
-          out.push(withDocs({ t, kind: 'tool', name: b.name, detail: summarizeInput(b.name, b.input), ...(files.length ? { files } : {}) }, b.input));
+          const files = writtenFiles(b.name, b.input), desc = b.input?.command && typeof b.input.description === 'string' ? clip(b.input.description, 160) : ''; this.todos.call(b.name, b.input, b.id);
+          out.push(withDocs({ t, kind: 'tool', name: b.name, tid: b.id, detail: summarizeInput(b.name, b.input), ...(desc ? { desc } : {}), ...(files.length ? { files } : {}) }, b.input));
         }
       }
     }
+    if (m.usage) this.asks.use(m.id || r.uuid, (m.usage.input_tokens || 0) + (m.usage.cache_creation_input_tokens || 0) + (m.usage.output_tokens || 0));
     if (m.usage) this.lastUsage = { in: (m.usage.input_tokens || 0) + (m.usage.cache_read_input_tokens || 0) + (m.usage.cache_creation_input_tokens || 0), out: m.usage.output_tokens || 0 };
     return out;
   }
@@ -258,9 +267,9 @@ export class TranscriptTail {
       case 'token_usage_record': return [];
       case 'world_state': return [];
       case 'event_msg': {
-        if (p.type === 'token_count') { const u = p.info?.last_token_usage || p.info?.total_token_usage; if (u) this.lastUsage = { in: u.input_tokens || 0, out: u.output_tokens || 0, total: u.total_tokens || 0 }; if (p.info?.model_context_window) this.window = p.info.model_context_window; return []; }
-        if (p.type === 'task_started') { this.turnOpen = true; if (p.model_context_window) this.window = p.model_context_window; return []; }
-        if (p.type === 'task_complete') { this.turnOpen = false; this.turnDoneAt = t; return []; } // 코덱스 보조 rollout의 완료 신호(2026-08-31 실측: task_started/complete 7:7)
+        if (p.type === 'token_count') { this.asks.codex(p.rate_limits); { const v = p.info?.last_token_usage; if (v) this.asks.use(`${t}|${v.total_tokens}`, Math.max(0, (v.input_tokens || 0) - (v.cached_input_tokens || 0)) + (v.output_tokens || 0)); } const u = p.info?.last_token_usage || p.info?.total_token_usage; if (u) this.lastUsage = { in: u.input_tokens || 0, out: u.output_tokens || 0, total: u.total_tokens || 0 }; if (p.info?.model_context_window) this.window = p.info.model_context_window; return []; }
+        if (p.type === 'task_started') { this.turnOpen = true; this.limit = null; if (p.model_context_window) this.window = p.model_context_window; return []; }
+        if (p.type === 'task_complete') { this.turnOpen = false; if (p.error?.codex_error_info === 'usage_limit_exceeded') { const at = Date.parse(t) || Date.now(); this.limit = { at, resetAt: codexReset(p.error.message, at), kind: 'other', native: false }; } this.turnDoneAt = t; return []; } // 코덱스 보조 rollout의 완료 신호(2026-08-31 실측: task_started/complete 7:7)
         if (p.type === 'turn_aborted') { this.turnOpen = false; return [{ t, kind: 'interrupt' }]; } // Esc 중단(v2.80): 코덱스는 task_complete 없이 turn_aborted 만 남긴다(실측 started 217 · complete 144 · aborted 48)
         if (p.type === 'compacted' || p.type === 'context_compacted') return [{ t, kind: 'compact', text: '' }];
         if (p.type === 'request_user_input' || p.type === 'exec_approval_request' || p.type === 'apply_patch_approval_request') return [{ t, kind: 'ask', text: p.reason || p.command?.join?.(' ') || '승인·답변이 필요합니다' }];
@@ -286,14 +295,14 @@ export class TranscriptTail {
           if (name === 'spawn_agent') { const cid = p.call_id || String(this.seq); this.sidechain.add(cid); this.calls.set(cid, { t, desc: '' }); return [{ t, kind: 'subagent', n: this.sidechain.size, callId: cid }]; }
           if (name === 'request_user_input') return [{ t, kind: 'ask', text: '답변이 필요합니다' }];
           const raw = p.type === 'function_call' ? p.arguments : p.input;
-          const files = writtenFiles(name, safeJson(raw));
-          return [withDocs({ t, kind: 'tool', name, detail: summarizeInput(name, safeJson(raw)), ...(files.length ? { files } : {}) }, safeJson(raw))];
+          const files = writtenFiles(name, safeJson(raw)); this.todos.call(name, safeJson(raw), p.call_id);
+          return [withDocs({ t, kind: 'tool', name, ...(p.call_id ? { tid: p.call_id } : {}), detail: summarizeInput(name, safeJson(raw)), ...(files.length ? { files } : {}) }, safeJson(raw))];
         }
         if (p.type === 'function_call_output' || p.type === 'custom_tool_call_output') {
           let o = p.output;
           if (typeof o === 'string' && /^\s*\[/.test(o)) { try { o = JSON.parse(o); } catch {} }
           o = typeof o === 'string' ? o : (Array.isArray(o) ? textOf(o) : textOf(o?.content) || JSON.stringify(o || ''));
-          return [withDocs({ t, kind: 'tool_result', text: clip(o, 6000) }, o)];
+          return [withDocs({ t, kind: 'tool_result', text: clip(o, 6000), ...(p.call_id ? { tid: p.call_id } : {}) }, o)];
         }
         return this.countUnknown(p.type, ['web_search_call', 'local_shell_call', 'local_shell_call_output', 'ghost_snapshot', 'agent_message', 'inter_agent_communication_metadata']);
       }

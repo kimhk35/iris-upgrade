@@ -57,6 +57,6 @@ try { await api('/api/shutdown', { method: 'POST' }); } catch {}
 let alive = true; for (let i = 0; i < 12 && alive; i++) { await sleep(250); try { process.kill(pid, 0); } catch (e) { if (e.code === 'ESRCH') alive = false; } }
 if (alive) { try { process.kill(pid); } catch {} }
 ok(!alive, 'daemon exited via /api/shutdown');
-fs.rmSync(state, { recursive: true, force: true }); fs.rmSync(mods, { recursive: true, force: true });
+for (const x of [state, mods]) for (let i = 0; ; i++) { try { fs.rmSync(x, { recursive: true, force: true }); break; } catch (e) { if (i >= 80) throw e; await sleep(250); } } // 음성 도우미가 닫힐 때까지(최대 20초) 기다린다
 console.log(`\n${pass} PASS / ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

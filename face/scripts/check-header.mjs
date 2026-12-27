@@ -2,7 +2,7 @@
 // 세션 머리(#view-head) 말줄임 검사(v2.82, 2026-10-11 사용자 신고 "부제가 길면 대화/터미널 버튼이 세로로 밀림").
 //   실제 app/index.html 의 몸통(스크립트 뺌)과 app/style.css 를 그대로 헤드리스 브라우저에 올리고, 창 폭(900·1280px)과
 //   부제 길이(짧음 · 한글 80자 넘음 · 공백 없는 긴 경로)를 바꿔 가며 잰다.
-//   1) 「대화」「터미널」 버튼은 한 줄 · 높이·가로 위치가 짧은 부제 때와 같다 · ⧉ ✕ 도 창 안
+//   1) 「대화」「터미널」 버튼은 한 줄 · 높이·가로 위치가 짧은 부제 때와 같다 · ⋯ ✕ 도 창 안
 //   2) 머리 높이가 변하지 않는다 · 긴 부제는 말줄임(…) · 제목도 말줄임 · 컨텍스트 % 는 줄지 않는다
 //   3) 위 머리줄(#top, 메모리 링 등)은 48px 그대로
 //   4) 마우스를 올리면 전체 글: main.js 가 부제의 title 첫 줄에 화면 글 전체를 넣는다
@@ -46,7 +46,7 @@ else {
           document.getElementById('vh-usage').textContent = '컨텍스트 42%';
           const r = (id) => { const b = document.getElementById(id).getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height, right: b.right }; };
           const cs = getComputedStyle(combo); const ts = getComputedStyle(document.getElementById('vh-title'));
-          return { chat: r('btn-mode-chat'), term: r('btn-mode-term'), copy: r('btn-copy-resume'), close: r('btn-close'), usage: r('vh-usage'), head: r('view-head'),
+          return { chat: r('btn-mode-chat'), term: r('btn-mode-term'), more: r('btn-more'), close: r('btn-close'), usage: r('vh-usage'), head: r('view-head'),
             top: r('top').h, vw: document.documentElement.clientWidth,
             comboClipped: combo.scrollWidth > combo.clientWidth + 1, comboEllipsis: cs.textOverflow === 'ellipsis' && cs.whiteSpace === 'nowrap',
             titleEllipsis: ts.textOverflow === 'ellipsis', usageFull: (() => { const u = document.getElementById('vh-usage'); return u.scrollWidth <= u.clientWidth + 1; })() };
@@ -62,7 +62,7 @@ else {
         ok(`${tag}: 대화·터미널 한 줄(같은 높이 위치)`, Math.abs(r.chat.y - r.term.y) < 1 && Math.abs(r.chat.h - r.term.h) < 1, `${r.chat.y}/${r.term.y} ${r.chat.h}/${r.term.h}`);
         ok(`${tag}: 버튼 높이 = 짧은 부제 때`, Math.abs(r.chat.h - base.chat.h) < 1 && Math.abs(r.term.h - base.term.h) < 1, `${r.chat.h} vs ${base.chat.h}`);
         ok(`${tag}: 버튼 가로 위치 = 짧은 부제 때(오른쪽 고정)`, Math.abs(r.term.right - base.term.right) < 1 && Math.abs(r.chat.x - base.chat.x) < 1, `${r.term.right} vs ${base.term.right}`);
-        ok(`${tag}: ⧉·✕ 창 안`, r.close.right <= r.vw + 0.5 && r.copy.w > 10 && r.close.w > 10, `${r.close.right}/${r.vw}`);
+        ok(`${tag}: ⋯·✕ 창 안`, r.close.right <= r.vw + 0.5 && r.more.w > 10 && r.close.w > 10, `${r.close.right}/${r.vw}`);
         ok(`${tag}: 머리 높이 = 짧은 부제 때`, Math.abs(r.head.h - base.head.h) < 1, `${r.head.h} vs ${base.head.h}`);
         ok(`${tag}: 컨텍스트 % 안 잘림`, r.usageFull);
         ok(`${tag}: 위 머리줄 48px`, Math.abs(r.top - 48) < 1, String(r.top));

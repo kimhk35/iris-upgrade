@@ -210,7 +210,7 @@ function createTranscript() {
     switch (it.kind) {
       case 'thinking': el.innerHTML = `<details><summary>◌ 생각</summary><pre>${esc(it.text)}</pre></details>`; break;
       case 'tool': el.innerHTML = `<div class="step-line">⚙ <b>${esc(it.name)}</b> <span class="tool-detail">${esc(it.detail || '')}</span></div>`; break;
-      case 'tool_result': { const { head, rest } = lineCap(it.text); el.innerHTML = `<pre class="result${it.error ? ' err' : ''}">${esc(head)}</pre>${rest ? `<details class="more"><summary>더 보기 (${rest.split('\n').length}줄)</summary><pre class="result">${esc(rest)}</pre></details>` : ''}${embedsFor(it.text)}`; break; }
+      case 'tool_result': { const { head, rest } = lineCap(it.text); const why = it.error ? Plain.error(it.text) : null; el.innerHTML = `${why ? `<div class="wt-why">${esc(why.t)}</div>` : ''}<pre class="result${it.error ? ' err' : ''}">${esc(head)}</pre>${rest ? `<details class="more"><summary>더 보기 (${rest.split('\n').length}줄)</summary><pre class="result">${esc(rest)}</pre></details>` : ''}${embedsFor(it.text)}`; break; }
       case 'subagent': el.innerHTML = `<div class="step-line">↳ 보조 작업 ${it.n}개${it.detail ? ' · ' + esc(it.detail) : ''}</div>`; break;
       case 'assistant': el.innerHTML = `<div class="step-text">${md(it.text)}</div>${embedsFor(it.text)}<span class="ts">${copyBtnHtml()}</span>`; bindCopy(el, it.text); blocks(el); break;
       case 'ask': el.innerHTML = `<div class="card-ask">⚠ 답이 필요합니다 — <b>터미널에서 답해 주세요</b> (Ctrl+T)<div class="q">${md(it.text)}</div></div>`; break;
@@ -488,7 +488,7 @@ function createTranscript() {
     if (b) { turn.steps.classList.remove('settled'); if (turn.count === 0 || activity) { turn.steps.hidden = false; showLive(liveText()); } }
     else { settleTurn(); if (turn.count === 0) turn.steps.hidden = true; }
   }
-  return { useOutline: (f) => { dress = f; }, markNew, lastI, useStar: (f) => { starHtml = f; }, useAgain: (f) => { onAgain = f; }, useTail: (f) => { tail = f; }, toBottom, mount, render, append, reveal, showAll, questions, pieces, clear, prime, pend, md, setBusy, setSubagents, markSub, tick };
+  return { all: () => items, useOutline: (f) => { dress = f; }, markNew, lastI, useStar: (f) => { starHtml = f; }, useAgain: (f) => { onAgain = f; }, useTail: (f) => { tail = f; }, toBottom, mount, render, append, reveal, showAll, questions, pieces, clear, prime, pend, md, setBusy, setSubagents, markSub, tick };
 }
 // ---- 보조 작업 칩·서랍이 함께 쓰는 표기(2026-09-11) ----
 const SUB_STATUS_KO = { running: '작업 중', done: '완료', quiet: '조용함' };
