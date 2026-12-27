@@ -65,7 +65,7 @@ else {
     use = { mineWeek: 0.05, mine5h: 0 }; await quota(); await p.waitForTimeout(6500); ok(sent.length === 6 && await Q.isHidden(), '2 몫이 돌아오면 이어서 보냄'); await p.evaluate(() => { Settings.get().sharePeople = 1; }); await busy('sa'); await idle('sa'); await open(p, 'sc', '가벼운'); await open(p, 'sa', '참기름');
 
     // 2 이어 묻기
-    await idle('sa'); const F = p.locator('#chat .follow button'); ok(await F.count() === 4 && await p.locator('#chat .msg.assistant').last().locator('.follow').count() === 1, '2 마지막 답 아래 단추 넷'); ok(!/더 짧게/.test(await p.locator('#chat').textContent()), '2 단추 글자는 대화 글에 섞이지 않음'); await shoot(p, 'follow');
+    await idle('sa'); const F = p.locator('#chat .follow button'); ok(await F.count() === 5 && await p.locator('#chat .msg.assistant').last().locator('.follow').count() === 1, '2 마지막 답 아래 단추 다섯(15차에 「한 일 확인」)'); ok(!/더 짧게/.test(await p.locator('#chat').textContent()), '2 단추 글자는 대화 글에 섞이지 않음'); await shoot(p, 'follow');
     const n = sent.length; await p.fill('#composer-text', '쓰던 글'); await F.nth(0).click(); ok(await p.inputValue('#composer-text') === '쓰던 글\n\n방금 답을 세 문장으로 줄여 줘.' && sent.length === n, '2 넣기만 하고 보내지 않음, 쓰던 글은 그대로'); await p.fill('#composer-text', ''); await busy('sa'); ok(await F.count() === 0, '2 답하는 동안에는 숨김'); await idle('sa');
 
     // 5 메모
